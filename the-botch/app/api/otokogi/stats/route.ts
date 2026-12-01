@@ -57,13 +57,13 @@ function buildDateSqlOe(fromDate: Date | null, toDate: Date | null, exclusive: b
 // GET /api/otokogi/stats — 男気統計情報（DB集計活用版）
 // クエリパラメータ:
 //   period=current-fy|last-fy|current-month|all|custom — 期間プリセット
-//   year=YYYY          — 会計年度フィルタ（後方互換, FY 開始年基準・JST）
+//   year=YYYY          — 会計年度フィルタ（後方互換, 表示年=終わる年基準・JST, Issue #432）
 //   from=YYYY-MM-DD    — 開始日（period=custom 時 or 単独指定）
 //   to=YYYY-MM-DD      — 終了日
 //   memberIds=id1,id2  — メンバー絞り込み（カンマ区切り、省略時は全員）
 //
-// Issue #426: 期間解釈は /api/otokogi など他ルートと同じ parsePeriodFromSearchParams に
-// 一本化する。year=YYYY は FY (開始年, JST) = YYYY/11/1 〜 (YYYY+1)/10/31 とする。
+// Issue #426 / #432: 期間解釈は /api/otokogi など他ルートと同じ parsePeriodFromSearchParams に
+// 一本化する。year=YYYY は会計年度の表示年 (= 終わる年, JST) = (YYYY-1)/11/1 〜 YYYY/10/31 とする。
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url)
@@ -83,12 +83,12 @@ export async function GET(request: NextRequest) {
     const exclusive = false
 
     // キャッシュキー
-    // Issue #426: year= の semantics が「暦年」→「会計年度 (JST)」に変わったため、
-    // `fy:` 接頭辞を付けて旧キャッシュと衝突しないようにする (デプロイ直後の
+    // Issue #426 / #432: year= の semantics が「暦年」→「会計年度 (JST)」→「終わる年」と
+    // 変化してきたため、`fy2:` 接頭辞を付けて旧キャッシュと衝突しないようにする (デプロイ直後の
     // in-memory 残留キャッシュが古い semantics のデータを返す事故を防ぐ)。
     const cacheKey = (periodParam || from || to || memberIdList.length > 0)
       ? `p:${periodParam ?? ''}_f:${from ?? ''}_t:${to ?? ''}_m:${[...memberIdList].sort().join(',')}`
-      : `fy:${year ?? 'all'}`
+      : `fy2:${year ?? 'all'}`
 
     const cached = await getCachedStats(cacheKey)
     if (cached) {

@@ -1,25 +1,29 @@
-// FY (会計年度) ベースの男気バッジ計算 (Issue #393)
+// 会計年度 (年度) ベースの男気バッジ計算 (Issue #393 / Issue #432)
 //
 // 既存の lib/otokogi-badges.ts は "期間フィルタ (current-fy / last-fy / custom)" に
-// 応じて単一期間のバッジを返す設計だったが、本モジュールは "全データを走査して FY
+// 応じて単一期間のバッジを返す設計だったが、本モジュールは "全データを走査して年度
 // ごとに独立にバッジを計算し、各メンバーの称号履歴をタイムラインとして返す" ための
 // 純関数を提供する。
 //
 // 計算のみ (DB スキーマ変更なし)。呼び出し側 API (/api/otokogi/fy-badges) で
 // OtokogiEvent + 参加者を全件取得して渡す。
 //
-// FY 定義: 11 月開始 → 翌年 10 月末 (MNML 独自運用)。
-//   - FY2026 = 2026/11/1 〜 2027/10/31
-//   - eventDate が 2026/01/15 なら FY2025 に属する
+// 年度定義: 11 月開始 → 翌年 10 月末 (MNML 独自運用、JST 基準)。
+//   - 2026/11/1 〜 2027/10/31 = 「2027年度」(終わる年で呼ぶ, Issue #432)
+//   - 内部表現 `fy` は開始年 (2026)、表示ラベルは `getFiscalYearName()` で終わる年 (2027) を得る
 //
-// 称号 (FY ごと):
-//   💎 FY MVP         : actualPaid (支払総額) 1 位
-//   🏆 FY 裏男気王     : actualPaid − shouldHavePaid (フェアシェア超過) 1 位
-//   ⚡ FY 量産王       : payerCount (奢った回数) 1 位
-//   🔥 FY 連勝王       : maxStreak (連続男気) 最大, 5 回以上
-//   👑 FY 気前度の帝王 : averagePaymentAmount (1 回平均額) 1 位
+// 称号 (年度ごと):
+//   💎 N年度 MVP         : actualPaid (支払総額) 1 位
+//   🏆 N年度 裏男気王     : actualPaid − shouldHavePaid (フェアシェア超過) 1 位
+//   ⚡ N年度 量産王       : payerCount (奢った回数) 1 位
+//   🔥 N年度 連勝王       : maxStreak (連続男気) 最大, 5 回以上
+//   👑 N年度 気前度の帝王 : averagePaymentAmount (1 回平均額) 1 位
 
 import type { Badge, BadgeKind } from '@/lib/otokogi-badges'
+import {
+  getFiscalYearFromDate,
+  getFiscalYearRangeByStartYear,
+} from '@/lib/date-utils'
 
 export const FY_BADGE_STREAK_MIN = 5
 
@@ -58,8 +62,9 @@ export type FyAggregate = {
 }
 
 export type FyResult = {
+  // 開始年 (内部表現)。2026/11〜2027/10 なら 2026。
   fy: number
-  // "FY26" のような短いラベル
+  // 表示用ラベル。"2027年度" のような「終わる年」ベースの文字列 (Issue #432)。
   shortLabel: string
   from: Date
   to: Date
@@ -74,26 +79,6 @@ function toDate(v: Date | string): Date {
   return v instanceof Date ? v : new Date(v)
 }
 
-// 与えられた日付が属する会計年度 (FY) を返す。
-// 11 月〜12 月は当年、1 月〜10 月は前年の FY に属する。
-export function fyOfDate(date: Date | string): number {
-  const d = toDate(date)
-  const month = d.getMonth() + 1 // 1-12
-  const year = d.getFullYear()
-  return month >= 11 ? year : year - 1
-}
-
-export function fyRange(fy: number): { from: Date; to: Date } {
-  return {
-    from: new Date(fy, 10, 1, 0, 0, 0, 0), // 11/1
-    to: new Date(fy + 1, 9, 31, 23, 59, 59, 999), // 翌年 10/31
-  }
-}
-
-export function fyShortLabel(fy: number): string {
-  return `FY${(fy % 100).toString().padStart(2, '0')}`
-}
-
 /**
  * 全男気イベントを走査して FY ごとの集計 + バッジを計算する。
  *
@@ -104,23 +89,23 @@ export function computeFyBadges(
   events: FyBadgeOtokogiEvent[],
   members: FyBadgeMember[],
 ): FyResult[] {
-  // FY ごとに event を振り分け
+  // 年度ごとに event を振り分け (JST 基準、Issue #432 で共通関数に集約)
   const eventsByFy = new Map<number, FyBadgeOtokogiEvent[]>()
   for (const ev of events) {
-    const fy = fyOfDate(ev.eventDate)
+    const fy = getFiscalYearFromDate(ev.eventDate)
     if (!eventsByFy.has(fy)) eventsByFy.set(fy, [])
     eventsByFy.get(fy)!.push(ev)
   }
 
   const results: FyResult[] = []
-  const fys = Array.from(eventsByFy.keys()).sort((a, b) => b - a) // 新しい FY が先
+  const fys = Array.from(eventsByFy.keys()).sort((a, b) => b - a) // 新しい年度が先
 
   for (const fy of fys) {
     const fyEvents = (eventsByFy.get(fy) ?? [])
       .slice()
       .sort((a, b) => toDate(a.eventDate).getTime() - toDate(b.eventDate).getTime())
 
-    const { from, to } = fyRange(fy)
+    const { from, to, label: shortLabel } = getFiscalYearRangeByStartYear(fy)
 
     // --- メンバー別集計 ---
     type Acc = {
@@ -195,8 +180,7 @@ export function computeFyBadges(
       })
     }
 
-    const shortLabel = fyShortLabel(fy)
-    const badgesByMember = computeFyBadgesInternal(shortLabel, aggregates)
+    const badgesByMember = computeFyBadgesInternal(shortLabel, fy, aggregates)
 
     results.push({
       fy,
@@ -220,6 +204,7 @@ function priorityIndex(kind: BadgeKind): number {
 
 function computeFyBadgesInternal(
   shortLabel: string,
+  fy: number,
   aggregates: FyAggregate[],
 ): Map<string, Badge[]> {
   const result = new Map<string, Badge[]>()
@@ -232,12 +217,16 @@ function computeFyBadgesInternal(
     list.push(badge)
   }
 
+  // バッジ ID は ASCII 保持のため開始年を使う (例: `mvp-2026`)。
+  // 表示ラベルは shortLabel ("2027年度") を使う。
+  const idSuffix = String(fy)
+
   // 1. MVP: actualPaid 1 位 (0 円のみは対象外)
   const mvp = maxBy(aggregates, (a) => a.actualPaid, (a) => a.actualPaid > 0)
   if (mvp) {
     push(mvp.memberId, {
       kind: 'mvp',
-      id: `mvp-${shortLabel}`,
+      id: `mvp-${idSuffix}`,
       label: `${shortLabel} MVP`,
       icon: '💎',
       color: 'bg-amber-100 text-amber-800',
@@ -250,7 +239,7 @@ function computeFyBadgesInternal(
   if (shadow) {
     push(shadow.memberId, {
       kind: 'shadow-otokogi-king',
-      id: `shadow-otokogi-king-${shortLabel}`,
+      id: `shadow-otokogi-king-${idSuffix}`,
       label: `${shortLabel} 裏男気王`,
       icon: '🏆',
       color: 'bg-rose-100 text-rose-800',
@@ -263,7 +252,7 @@ function computeFyBadgesInternal(
   if (count) {
     push(count.memberId, {
       kind: 'count-king',
-      id: `count-king-${shortLabel}`,
+      id: `count-king-${idSuffix}`,
       label: `${shortLabel} 量産王`,
       icon: '⚡',
       color: 'bg-emerald-100 text-emerald-800',
@@ -280,7 +269,7 @@ function computeFyBadgesInternal(
   if (streak) {
     push(streak.memberId, {
       kind: 'streak-king',
-      id: `streak-king-${shortLabel}`,
+      id: `streak-king-${idSuffix}`,
       label: `${shortLabel} 連勝王 (${streak.maxStreak}連勝)`,
       icon: '🔥',
       color: 'bg-red-100 text-red-700',
@@ -297,7 +286,7 @@ function computeFyBadgesInternal(
   if (generosity) {
     push(generosity.memberId, {
       kind: 'generosity-emperor',
-      id: `generosity-emperor-${shortLabel}`,
+      id: `generosity-emperor-${idSuffix}`,
       label: `${shortLabel} 気前度の帝王`,
       icon: '👑',
       color: 'bg-yellow-100 text-yellow-800',

@@ -8,8 +8,9 @@ import {
 } from '@/lib/otokogi-fy-badges'
 
 // GET /api/otokogi/fy-badges
-// 全 OtokogiEvent を走査し、FY (11月開始) ごとに独立計算したバッジを返す。
-// クエリパラメータなし (全 FY を返す)。
+// 全 OtokogiEvent を走査し、会計年度 (11月開始、終わる年で命名) ごとに独立計算したバッジを返す。
+// クエリパラメータなし (全年度を返す)。
+// Issue #432: shortLabel は「N年度」(終わる年) 形式。fy は内部開始年。
 export async function GET() {
   try {
     const [members, events] = await Promise.all([

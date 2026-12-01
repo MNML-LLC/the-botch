@@ -157,18 +157,19 @@ describe('GET /api/otokogi/stats — 必須フィールドのガード (Issue #3
 })
 
 // Issue #391 A1: 男気ランキング (otokogiByMember) と 収支表 (member-summary) の数字一致
-// Issue #426: year= / period= が /api/otokogi など他ルートと同じ FY (JST) 範囲を生成すること
-describe('GET /api/otokogi/stats — year= / period= が共通関数 (parsePeriodFromSearchParams) 経由 (Issue #426)', () => {
-  test('year=2026 → aggregate.where.eventDate が FY2026 (2026/11/1〜2027/10/31 JST) になる', async () => {
+// Issue #426 / #432: year= / period= が /api/otokogi など他ルートと同じ年度 (JST) 範囲を生成すること
+describe('GET /api/otokogi/stats — year= / period= が共通関数 (parsePeriodFromSearchParams) 経由 (Issue #432)', () => {
+  test('year=2027 → aggregate.where.eventDate が 2027年度 (2026/11/1〜2027/10/31 JST) になる', async () => {
     setupHappyPath({ totalCount: 0, totalAmount: 0, categoryEvents: [] })
 
+    // Issue #432: year=2027 は「2027年度」(= 2026/11〜2027/10)
     const req = createRequest('/api/otokogi/stats', {
-      searchParams: { year: '2026' },
+      searchParams: { year: '2027' },
     })
     const res = await GET(req)
     expect(res.status).toBe(200)
 
-    // mockAggregate が FY2026 範囲 (JST) の where で呼ばれていること
+    // mockAggregate が 2027年度 範囲 (JST) の where で呼ばれていること
     const JST = 9 * 3600 * 1000
     const expectedFrom = new Date(Date.UTC(2026, 10, 1) - JST)
     const expectedTo = new Date(Date.UTC(2027, 9, 31, 23, 59, 59, 999) - JST)
@@ -179,16 +180,16 @@ describe('GET /api/otokogi/stats — year= / period= が共通関数 (parsePerio
     expect(aggregateCall.where.eventDate.lte).toEqual(expectedTo)
   })
 
-  test('year=2026 と period=current-fy は "今" が FY2026 内なら同一範囲になる', async () => {
-    // JST 2027/1/15 は FY2026 (2026/11〜2027/10) の真ん中
+  test('year=2027 と period=current-fy は "今" が 2027年度 内なら同一範囲になる', async () => {
+    // JST 2027/1/15 は 2027年度 (2026/11〜2027/10) の真ん中
     const JST = 9 * 3600 * 1000
-    const nowInFy26 = new Date(Date.UTC(2027, 0, 15) - JST)
+    const nowInFy = new Date(Date.UTC(2027, 0, 15) - JST)
     vi.useFakeTimers()
-    vi.setSystemTime(nowInFy26)
+    vi.setSystemTime(nowInFy)
     try {
       setupHappyPath({ totalCount: 0, totalAmount: 0, categoryEvents: [] })
 
-      await GET(createRequest('/api/otokogi/stats', { searchParams: { year: '2026' } }))
+      await GET(createRequest('/api/otokogi/stats', { searchParams: { year: '2027' } }))
       await GET(createRequest('/api/otokogi/stats', { searchParams: { period: 'current-fy' } }))
 
       const yearCall = mockAggregate.mock.calls[0][0] as {
@@ -232,20 +233,20 @@ describe('GET /api/otokogi/stats — year= / period= が共通関数 (parsePerio
     expect(mockAggregate).not.toHaveBeenCalled()
   })
 
-  test('cache キーは `fy:` 接頭辞付き (Issue #426: 旧 "暦年" semantics の残留キャッシュと分離)', async () => {
+  test('cache キーは `fy2:` 接頭辞付き (Issue #432: 旧 "開始年" semantics の残留キャッシュと分離)', async () => {
     setupHappyPath({ totalCount: 0, totalAmount: 0, categoryEvents: [] })
 
-    // year=2026 → `fy:2026`
-    await GET(createRequest('/api/otokogi/stats', { searchParams: { year: '2026' } }))
-    expect(mockGetCachedStats).toHaveBeenCalledWith('fy:2026')
-    expect(mockSetCachedStats).toHaveBeenCalledWith('fy:2026', expect.any(Object))
+    // year=2027 → `fy2:2027` (Issue #432: year= は終わる年)
+    await GET(createRequest('/api/otokogi/stats', { searchParams: { year: '2027' } }))
+    expect(mockGetCachedStats).toHaveBeenCalledWith('fy2:2027')
+    expect(mockSetCachedStats).toHaveBeenCalledWith('fy2:2027', expect.any(Object))
 
-    // クエリなし → `fy:all`
+    // クエリなし → `fy2:all`
     mockGetCachedStats.mockClear()
     mockSetCachedStats.mockClear()
     await GET(createRequest('/api/otokogi/stats'))
-    expect(mockGetCachedStats).toHaveBeenCalledWith('fy:all')
-    expect(mockSetCachedStats).toHaveBeenCalledWith('fy:all', expect.any(Object))
+    expect(mockGetCachedStats).toHaveBeenCalledWith('fy2:all')
+    expect(mockSetCachedStats).toHaveBeenCalledWith('fy2:all', expect.any(Object))
   })
 })
 

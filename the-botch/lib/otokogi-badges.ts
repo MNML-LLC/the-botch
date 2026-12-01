@@ -26,7 +26,7 @@ export type BadgeKind =
 export type Badge = {
   // バッジ種別 (優先度判定にも使う)
   kind: BadgeKind
-  // 一意 ID。MVP / 男気量産王 は期間ラベルを含む (例: 'mvp-FY26')
+  // 一意 ID。MVP / 男気量産王 は期間ラベルを含む (例: 'mvp-2027年度')
   id: string
   // 短いラベル (リスト/チップ表示用)
   label: string
@@ -78,7 +78,7 @@ export type BadgeMemberSummary = {
 }
 
 export type BadgeContext = {
-  // "FY26" や "2026" など、MVP ラベルに埋め込む期間名
+  // "2027年度" や "2026/11月" など、MVP ラベルに埋め込む期間名
   periodLabel: string
   streaks: BadgeStreakEntry[]
   memberSummaries: BadgeMemberSummary[]

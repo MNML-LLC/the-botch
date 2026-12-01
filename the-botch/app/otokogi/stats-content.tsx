@@ -447,7 +447,7 @@ function FyBadgesSection({ members }: { members: Member[] }) {
       <CardHeader>
         <CardTitle className="text-slate-800">年度別バッジ履歴</CardTitle>
         <p className="text-xs text-gray-500 mt-0.5">
-          全データを走査し、会計年度 (11 月〜翌 10 月) ごとに独立計算したバッジ。
+          全データを走査し、会計年度 (11 月〜翌 10 月、終わる年で命名) ごとに独立計算したバッジ。
         </p>
       </CardHeader>
       <CardContent>

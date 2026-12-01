@@ -409,20 +409,16 @@ type BadgeMemberSummaryResponse = {
 };
 
 // 期間から MVP ラベル用の文字列を決める
-// - current-fy / last-fy: "FYxx"
+// - current-fy / last-fy: "N年度" (終わる年, Issue #432)
 // - current-month: "YYYY/M月"
 // - custom: "YYYY/M–YYYY/M"
 // - all: "通算"
 function badgePeriodLabel(period: PeriodState, ref: Date = new Date()): string {
   switch (period.period) {
-    case 'current-fy': {
-      const r = getFiscalYearRange(ref, 0);
-      return `FY${(r.fy % 100).toString().padStart(2, '0')}`;
-    }
-    case 'last-fy': {
-      const r = getFiscalYearRange(ref, -1);
-      return `FY${(r.fy % 100).toString().padStart(2, '0')}`;
-    }
+    case 'current-fy':
+      return getFiscalYearRange(ref, 0).label;
+    case 'last-fy':
+      return getFiscalYearRange(ref, -1).label;
     case 'current-month':
       return `${ref.getFullYear()}/${ref.getMonth() + 1}月`;
     case 'custom': {
@@ -528,9 +524,9 @@ function toIso(d: Date): string {
   return `${yyyy}-${mm}-${dd}`;
 }
 
-// ===== FY (会計年度) ベースの男気バッジ (Issue #393) =====
+// ===== 会計年度ベースの男気バッジ (Issue #393 / #432) =====
 //
-// 全データを走査して FY ごとに独立計算したバッジ履歴を返す。
+// 全データを走査して年度ごとに独立計算したバッジ履歴を返す。
 // タイムライン表示 (メンバー詳細ページの "称号履歴") で使用する。
 
 export type FyAggregateEntry = {
@@ -573,7 +569,7 @@ export function useFyBadges() {
     queryKey: ['otokogi-fy-badges'],
     queryFn: async () => {
       const res = await fetch('/api/otokogi/fy-badges');
-      if (!res.ok) throw new Error('FY バッジの取得に失敗しました');
+      if (!res.ok) throw new Error('年度バッジの取得に失敗しました');
       return res.json() as Promise<FyBadgesResponse>;
     },
     staleTime: 5 * 60 * 1000,

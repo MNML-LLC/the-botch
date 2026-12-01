@@ -6,9 +6,6 @@
 import { describe, test, expect } from 'vitest'
 import {
   computeFyBadges,
-  fyOfDate,
-  fyRange,
-  fyShortLabel,
   FY_BADGE_STREAK_MIN,
   type FyBadgeOtokogiEvent,
   type FyBadgeMember,
@@ -28,45 +25,24 @@ function ev(
   return { id, eventDate: new Date(dateIso), amount, payerId, participantIds }
 }
 
-describe('fyOfDate / fyRange / fyShortLabel', () => {
-  test('11 月 1 日はその年の FY に属する', () => {
-    expect(fyOfDate('2026-11-01')).toBe(2026)
-  })
-
-  test('10 月 31 日は前年の FY に属する', () => {
-    expect(fyOfDate('2026-10-31')).toBe(2025)
-  })
-
-  test('FY2026 は 2026/11/1 〜 2027/10/31', () => {
-    const r = fyRange(2026)
-    expect(r.from.getFullYear()).toBe(2026)
-    expect(r.from.getMonth()).toBe(10) // 0-indexed 11月
-    expect(r.from.getDate()).toBe(1)
-    expect(r.to.getFullYear()).toBe(2027)
-    expect(r.to.getMonth()).toBe(9) // 0-indexed 10月
-    expect(r.to.getDate()).toBe(31)
-  })
-
-  test('FY ショートラベルは "FYxx" 2 桁ゼロ埋め', () => {
-    expect(fyShortLabel(2026)).toBe('FY26')
-    expect(fyShortLabel(2024)).toBe('FY24')
-    expect(fyShortLabel(2103)).toBe('FY03')
-  })
-})
+// Issue #432: 独自実装の fyOfDate / fyRange / fyShortLabel は削除され、
+// date-utils の JST 版共通関数 (getFiscalYearFromDate / getFiscalYearRangeByStartYear) に
+// 置き換わった。境界・JST 挙動は date-utils.test.ts でカバーしている。
 
 describe('computeFyBadges', () => {
   test('空配列を渡すと空の結果', () => {
     expect(computeFyBadges([], [alice, bob])).toEqual([])
   })
 
-  test('FY ごとに event を振り分ける (境界: 11/1 と 10/31)', () => {
+  test('年度ごとに event を振り分ける (境界: 11/1 と 10/31)', () => {
     const events = [
       ev('e1', '2025-11-05', 'a', 1000, ['a', 'b']),
       ev('e2', '2026-10-31', 'a', 2000, ['a', 'b']),
       ev('e3', '2026-11-01', 'a', 3000, ['a', 'b']),
     ]
     const results = computeFyBadges(events, [alice, bob])
-    // FY25 (e1, e2) と FY26 (e3) の 2 つ
+    // 2026年度 (e1, e2 = 2025/11〜2026/10) と 2027年度 (e3 = 2026/11〜) の 2 つ
+    // fy は内部表現の「開始年」
     expect(results.map((r) => r.fy).sort()).toEqual([2025, 2026])
     const fy25 = results.find((r) => r.fy === 2025)!
     const fy26 = results.find((r) => r.fy === 2026)!
@@ -74,7 +50,7 @@ describe('computeFyBadges', () => {
     expect(fy26.eventCount).toBe(1)
   })
 
-  test('結果は fy 降順 (新しい FY が先頭) に並ぶ', () => {
+  test('結果は fy 降順 (新しい年度が先頭) に並ぶ', () => {
     const events = [
       ev('e1', '2023-12-01', 'a', 1000, ['a']),
       ev('e2', '2025-12-01', 'a', 1000, ['a']),
@@ -84,17 +60,18 @@ describe('computeFyBadges', () => {
     expect(results.map((r) => r.fy)).toEqual([2025, 2024, 2023])
   })
 
-  test('MVP: FY 内で actualPaid 1 位のメンバーに付与される', () => {
+  test('MVP: 年度内で actualPaid 1 位のメンバーに付与される', () => {
     const events = [
       ev('e1', '2026-11-01', 'a', 100_000, ['a', 'b']),
       ev('e2', '2026-12-01', 'b', 50_000, ['a', 'b']),
     ]
     const results = computeFyBadges(events, [alice, bob])
     const fy26 = results[0]
-    expect(fy26.shortLabel).toBe('FY26')
+    // Issue #432: shortLabel は「終わる年」で命名 (開始年 2026 → 2027年度)
+    expect(fy26.shortLabel).toBe('2027年度')
     const aBadges = fy26.badgesByMember.get('a') ?? []
     const bBadges = fy26.badgesByMember.get('b') ?? []
-    expect(aBadges.find((b) => b.kind === 'mvp')?.label).toBe('FY26 MVP')
+    expect(aBadges.find((b) => b.kind === 'mvp')?.label).toBe('2027年度 MVP')
     expect(bBadges.find((b) => b.kind === 'mvp')).toBeUndefined()
   })
 
@@ -109,8 +86,9 @@ describe('computeFyBadges', () => {
     const aBadges = fy26.badgesByMember.get('a') ?? []
     const shadow = aBadges.find((b) => b.kind === 'shadow-otokogi-king')
     expect(shadow).toBeDefined()
-    expect(shadow?.label).toBe('FY26 裏男気王')
-    expect(shadow?.id).toBe('shadow-otokogi-king-FY26')
+    expect(shadow?.label).toBe('2027年度 裏男気王')
+    // id は ASCII (開始年) ベースで安定
+    expect(shadow?.id).toBe('shadow-otokogi-king-2026')
   })
 
   test('裏男気王: shadowOtokogi が 0 以下しかなければ誰にも付与されない', () => {
@@ -133,7 +111,7 @@ describe('computeFyBadges', () => {
     const fy26 = results[0]
     const aBadges = fy26.badgesByMember.get('a') ?? []
     const bBadges = fy26.badgesByMember.get('b') ?? []
-    expect(aBadges.find((b) => b.kind === 'count-king')?.label).toBe('FY26 量産王')
+    expect(aBadges.find((b) => b.kind === 'count-king')?.label).toBe('2027年度 量産王')
     expect(bBadges.find((b) => b.kind === 'count-king')).toBeUndefined()
   })
 
@@ -176,16 +154,16 @@ describe('computeFyBadges', () => {
     const aBadges = fy26.badgesByMember.get('a') ?? []
     const bBadges = fy26.badgesByMember.get('b') ?? []
     expect(aBadges.find((b) => b.kind === 'generosity-emperor')?.label).toBe(
-      'FY26 気前度の帝王',
+      '2027年度 気前度の帝王',
     )
     expect(bBadges.find((b) => b.kind === 'generosity-emperor')).toBeUndefined()
   })
 
-  test('FY ごとに独立計算: 違う FY で違うメンバーが MVP になる', () => {
+  test('年度ごとに独立計算: 違う年度で違うメンバーが MVP になる', () => {
     const events = [
-      // FY25: a が多く払う
+      // 2026年度 (開始年 2025): a が多く払う
       ev('e1', '2025-11-01', 'a', 200_000, ['a', 'b']),
-      // FY26: b が多く払う
+      // 2027年度 (開始年 2026): b が多く払う
       ev('e2', '2026-11-01', 'b', 300_000, ['a', 'b']),
     ]
     const results = computeFyBadges(events, [alice, bob])
