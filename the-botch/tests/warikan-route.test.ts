@@ -203,6 +203,61 @@ describe('GET /api/warikan', () => {
     expect(callArgs.where.OR[1].createdAt.lte).toEqual(callArgs.where.OR[0].displayDate.lte)
   })
 
+  test('year=2027 と period=current-fy は "今" が 2027年度 内なら同一範囲になる (Issue #432 受け入れ条件)', async () => {
+    // JST 2027/1/15 は 2027年度 (2026/11〜2027/10) の真ん中
+    const JST = 9 * 3600 * 1000
+    const nowInFy = new Date(Date.UTC(2027, 0, 15) - JST)
+    vi.useFakeTimers()
+    vi.setSystemTime(nowInFy)
+    try {
+      mockedFindMany.mockResolvedValue([])
+      await GET(createRequest('/api/warikan', { searchParams: { year: '2027' } }))
+      await GET(
+        createRequest('/api/warikan', { searchParams: { period: 'current-fy' } }),
+      )
+
+      const yearArgs = mockedFindMany.mock.calls[0][0] as {
+        where: {
+          OR: [
+            { displayDate: { gte: Date; lte: Date } },
+            { displayDate: null; createdAt: { gte: Date; lte: Date } },
+          ]
+        }
+      }
+      const periodArgs = mockedFindMany.mock.calls[1][0] as {
+        where: {
+          OR: [
+            { displayDate: { gte: Date; lte: Date } },
+            { displayDate: null; createdAt: { gte: Date; lte: Date } },
+          ]
+        }
+      }
+      // displayDate 範囲が一致
+      expect(yearArgs.where.OR[0].displayDate.gte).toEqual(
+        periodArgs.where.OR[0].displayDate.gte,
+      )
+      expect(yearArgs.where.OR[0].displayDate.lte).toEqual(
+        periodArgs.where.OR[0].displayDate.lte,
+      )
+      // createdAt フォールバック範囲も一致
+      expect(yearArgs.where.OR[1].createdAt.gte).toEqual(
+        periodArgs.where.OR[1].createdAt.gte,
+      )
+      expect(yearArgs.where.OR[1].createdAt.lte).toEqual(
+        periodArgs.where.OR[1].createdAt.lte,
+      )
+      // いずれも 2027年度 (2026/11/1 00:00 JST 〜 2027/10/31 23:59:59.999 JST)
+      expect(yearArgs.where.OR[0].displayDate.gte).toEqual(
+        new Date(Date.UTC(2026, 10, 1) - JST),
+      )
+      expect(yearArgs.where.OR[0].displayDate.lte).toEqual(
+        new Date(Date.UTC(2027, 9, 31, 23, 59, 59, 999) - JST),
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   test('cursor 指定 → skip:1 と cursor:{id} が設定される', async () => {
     mockedFindMany.mockResolvedValue([])
     await GET(createRequest('/api/warikan', { searchParams: { cursor: 'cursor-id-1' } }))

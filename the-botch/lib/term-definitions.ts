@@ -19,7 +19,7 @@ export const TERM_DEFINITIONS: Record<string, string> = {
 
   // ---- 称号 ----
   // Issue #391 B1: MVP と 気前度の帝王 の違いを初見でもわかる言葉に揃える
-  // Issue #393: MVP は "支払った男気の合計額" (actualPaid) ベース + FY ごとに遡及適用
+  // Issue #393: MVP は "支払った男気の合計額" (actualPaid) ベース + 年度ごとに遡及適用
   'MVP': '期間内に支払った男気の合計額 1 位。シンプルな合計額の王者。',
   '年間 MVP': 'その年度に支払った男気の合計額 1 位。',
   '裏男気王':
