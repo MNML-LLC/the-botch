@@ -65,37 +65,6 @@ export function formatDateBoth(date: Date | string, now: Date = new Date()): str
 }
 
 /**
- * 会計年度（Fiscal Year, 11月始まり - MNML運用に合わせる）
- * - FY26 は 2026/11〜2027/10
- * - Q1=11〜1, Q2=2〜4, Q3=5〜7, Q4=8〜10
- * - 境界: 10/31 は FY(y-1) Q4、11/1 は FY(y) Q1
- */
-export function getFiscalYear(date: Date | string): {
-  label: string
-  from: Date
-  to: Date
-  fy: number
-  quarter: 1 | 2 | 3 | 4
-} {
-  const d = toDate(date)
-  const month = d.getMonth() + 1 // 1-12
-  const year = d.getFullYear()
-  // FY = カレンダー年。ただし 1〜10 月なら前年始まりの FY に属する
-  const fy = month >= 11 ? year : year - 1
-  const from = new Date(fy, 10, 1) // 11/1
-  const to = new Date(fy + 1, 9, 31) // 10/31
-  // Quarter: 11,12,1 → Q1 ; 2,3,4 → Q2 ; 5,6,7 → Q3 ; 8,9,10 → Q4
-  let quarter: 1 | 2 | 3 | 4
-  if (month === 11 || month === 12 || month === 1) quarter = 1
-  else if (month >= 2 && month <= 4) quarter = 2
-  else if (month >= 5 && month <= 7) quarter = 3
-  else quarter = 4
-  const fyShort = fy % 100
-  const label = `FY${fyShort.toString().padStart(2, '0')} Q${quarter} (${fy}/11〜${fy + 1}/10)`
-  return { label, from, to, fy, quarter }
-}
-
-/**
  * 月次チャート軸ラベル（例: `2026/11`）
  */
 export function formatMonthLabel(date: Date | string): string {
@@ -132,6 +101,9 @@ const JST_OFFSET_MS = 9 * 60 * 60 * 1000
 /**
  * 指定日が JST でどの会計年度 (開始年) に属するかを返す
  * 境界: 10/31 JST は前年 FY、11/1 00:00 JST は当年 FY
+ *
+ * 注: 「開始年」(= FY 内部表現。2026/11〜2027/10 は 2026) を返す。
+ * 画面表示用の「終わる年」(2027) が欲しい場合は {@link getFiscalYearName} を使う。
  */
 export function getFiscalYearFromDate(date: Date | string): number {
   const d = toDate(date)
@@ -143,27 +115,59 @@ export function getFiscalYearFromDate(date: Date | string): number {
 }
 
 /**
+ * 指定日が属する会計年度の「表示年」(= 終わる年, startYear + 1) を返す。
+ * CEO 決定 (Issue #432): 年度は終わる年で呼ぶ。
+ *   - 2026/11/1〜2027/10/31 → 2027 (= 「2027年度」)
+ *   - 境界 10/31 23:59 JST → 2026年度 / 11/1 00:00 JST → 2027年度
+ *
+ * 画面表示・`year=YYYY` クエリ・`availableYears` は全てこの値を使う。
+ * これが「年度名の算出を 1 か所に集約する」共通関数 (Issue #432 要件 1)。
+ */
+export function getFiscalYearName(date: Date | string): number {
+  return getFiscalYearFromDate(date) + 1
+}
+
+/**
+ * 会計年度開始年 (JST) から range を組み立てる内部ヘルパー。
+ * 会計年度: 11月1日 00:00 JST 〜 翌年10月31日 23:59:59.999 JST
+ */
+function fiscalYearRangeFromStart(
+  startYear: number,
+): { from: Date; to: Date; label: string; fy: number } {
+  // JST 11/1 00:00 = UTC (startYear, 10, 1) - 9h
+  const from = new Date(Date.UTC(startYear, 10, 1, 0, 0, 0, 0) - JST_OFFSET_MS)
+  // JST 翌年 10/31 23:59:59.999 = UTC (startYear+1, 9, 31, 23, 59, 59, 999) - 9h
+  const to = new Date(
+    Date.UTC(startYear + 1, 9, 31, 23, 59, 59, 999) - JST_OFFSET_MS,
+  )
+  // Issue #432: 年度は終わる年で呼ぶ (2026/11〜2027/10 = 「2027年度」)
+  const label = `${startYear + 1}年度`
+  return { from, to, label, fy: startYear }
+}
+
+/**
  * 指定日が属する会計年度の範囲を offset 分ずらして返す
  * offset=0 → 今期、offset=-1 → 前期、offset=1 → 次期
  * 会計年度: 11月1日 00:00 JST 〜 翌年10月31日 23:59:59.999 JST
  *
  * 境界は JST 基準 (Vercel UTC 等でも同じ結果になる)。11/1 00:00 JST の記録は今期に入る。
+ * `fy` は会計年度の「開始年」(内部表現)、`label` は「終わる年」で命名した表示文字列。
  */
 export function getFiscalYearRange(
   ref: Date | string = new Date(),
   offset: number = 0,
 ): { from: Date; to: Date; label: string; fy: number } {
   const baseFy = getFiscalYearFromDate(ref)
-  const fy = baseFy + offset
-  // JST 11/1 00:00 = UTC (fy, 10, 1) - 9h
-  const from = new Date(Date.UTC(fy, 10, 1, 0, 0, 0, 0) - JST_OFFSET_MS)
-  // JST 翌年 10/31 23:59:59.999 = UTC (fy+1, 9, 31, 23, 59, 59, 999) - 9h
-  const to = new Date(
-    Date.UTC(fy + 1, 9, 31, 23, 59, 59, 999) - JST_OFFSET_MS,
-  )
-  // CEO 判断: 「FY26」よりも「2026年度」の方がピンと来る (Issue #382)
-  const label = `${fy}年度 (11月開始)`
-  return { from, to, label, fy }
+  return fiscalYearRangeFromStart(baseFy + offset)
+}
+
+/**
+ * 会計年度の「開始年」から range を取得する (fy-badges 等で fy を既に持っている場合向け)。
+ */
+export function getFiscalYearRangeByStartYear(
+  startYear: number,
+): { from: Date; to: Date; label: string; fy: number } {
+  return fiscalYearRangeFromStart(startYear)
 }
 
 /**
@@ -190,12 +194,13 @@ export function getCurrentMonthRange(ref: Date = new Date()): {
 }
 
 /**
- * FY 開始年 (2026 等) を "2026年度" 表記にする UI ヘルパー。
- * Issue #426: availableYears が FY 開始年 (JST) に変わったため、
+ * 会計年度の表示年 (= 終わる年, startYear + 1) を "2027年度" 表記にする UI ヘルパー。
+ * Issue #432 で年度表示を「終わる年」に統一した。
+ * `availableYears` / `year=YYYY` は全てこの表示年 (数値) を扱うので、
  * 年セレクタや年ラベルは常にこの関数を通すこと。
  */
-export function formatFiscalYearLabel(startYear: number): string {
-  return `${startYear}年度`
+export function formatFiscalYearLabel(displayYear: number): string {
+  return `${displayYear}年度`
 }
 
 /**
@@ -276,12 +281,11 @@ export function parsePeriodFromSearchParams(
   if (yearParam) {
     const n = Number(yearParam)
     if (Number.isFinite(n)) {
-      // year=YYYY は会計年度 (開始年で命名: FY2026 = 2026/11〜2027/10) として扱う。
-      // Issue #426: 旧実装は「前年11月〜当年10月」で 1 年ずれていた。
+      // year=YYYY は会計年度の「表示年」(= 終わる年) として扱う。
+      // Issue #432: 2026/11〜2027/10 = 「2027年度」なので year=2027 → startYear=2026。
+      // (Issue #426 で導入した「開始年基準」から 1 年シフトしている。)
       // 境界は JST 基準 (getFiscalYearRange が JST の UTC 表現を返す)。
-      // 任意の「その FY に属する日」を基準日として渡す (JST 11/15 を使う)。
-      const ref = new Date(Date.UTC(n, 10, 15) - JST_OFFSET_MS)
-      const r = getFiscalYearRange(ref, 0)
+      const r = getFiscalYearRangeByStartYear(n - 1)
       return { from: r.from, to: r.to }
     }
   }

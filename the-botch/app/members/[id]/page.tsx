@@ -63,7 +63,7 @@ export default function MemberProfilePage() {
   // 称号は通算 (全期間) で表示する (期間フィルタ UI が無い画面のため)
   const { badgesByMember } = useOtokogiBadges({ period: 'all' });
   const memberBadges = badgesByMember.get(id);
-  // Issue #393: FY (会計年度) ごとの称号履歴
+  // Issue #393 / #432: 会計年度 (年度) ごとの称号履歴
   const { data: fyBadgesData, isLoading: fyBadgesLoading } = useFyBadges();
 
   if (isPending) {
@@ -193,12 +193,12 @@ export default function MemberProfilePage() {
         </CardContent>
       </Card>
 
-      {/* 称号履歴 (FY ごと, Issue #393) */}
+      {/* 称号履歴 (年度ごと, Issue #393 / #432) */}
       <Card className="mb-4">
         <CardHeader>
           <CardTitle className="text-slate-800 text-base">称号履歴 (年度別)</CardTitle>
           <p className="text-xs text-gray-500 mt-0.5">
-            会計年度 (11 月〜翌 10 月) ごとに独立計算した称号。全データから遡及適用。
+            会計年度 (11 月〜翌 10 月、終わる年で命名) ごとに独立計算した称号。全データから遡及適用。
           </p>
         </CardHeader>
         <CardContent>

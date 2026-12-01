@@ -108,9 +108,10 @@ describe('GET /api/warikan', () => {
     expect(mockedFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: {} }))
   })
 
-  test('year フィルタ → where.OR に FY (JST) 範囲が displayDate / createdAt フォールバックで設定される (Issue #426)', async () => {
+  test('year フィルタ → where.OR に 年度 (表示年=終わる年, JST) 範囲が displayDate / createdAt フォールバックで設定される (Issue #432)', async () => {
     mockedFindMany.mockResolvedValue([])
-    await GET(createRequest('/api/warikan', { searchParams: { year: '2026' } }))
+    // Issue #432: year=2027 = 「2027年度」(= 2026/11〜2027/10)
+    await GET(createRequest('/api/warikan', { searchParams: { year: '2027' } }))
 
     const callArgs = mockedFindMany.mock.calls[0][0] as {
       where: {
@@ -120,7 +121,7 @@ describe('GET /api/warikan', () => {
         ]
       }
     }
-    // FY2026 = 2026/11/1 00:00 JST 〜 2027/10/31 23:59:59.999 JST
+    // 2027年度 = 2026/11/1 00:00 JST 〜 2027/10/31 23:59:59.999 JST
     const expectedFrom = new Date(Date.UTC(2026, 10, 1) - 9 * 3600 * 1000)
     const expectedTo = new Date(
       Date.UTC(2027, 9, 31, 23, 59, 59, 999) - 9 * 3600 * 1000,
@@ -132,10 +133,11 @@ describe('GET /api/warikan', () => {
     expect(callArgs.where.OR[1].createdAt.lte).toEqual(expectedTo)
   })
 
-  test('status + year 併用 → status と FY フィルタが両方 where に反映される', async () => {
+  test('status + year 併用 → status と 年度 フィルタが両方 where に反映される', async () => {
     mockedFindMany.mockResolvedValue([])
+    // Issue #432: year=2026 = 「2026年度」(= 2025/11〜2026/10)
     await GET(
-      createRequest('/api/warikan', { searchParams: { status: 'CLOSED', year: '2025' } })
+      createRequest('/api/warikan', { searchParams: { status: 'CLOSED', year: '2026' } })
     )
 
     const callArgs = mockedFindMany.mock.calls[0][0] as {
@@ -148,7 +150,7 @@ describe('GET /api/warikan', () => {
       }
     }
     expect(callArgs.where.status).toBe('CLOSED')
-    // FY2025 = 2025/11/1 00:00 JST 〜 2026/10/31 23:59:59.999 JST
+    // 2026年度 = 2025/11/1 00:00 JST 〜 2026/10/31 23:59:59.999 JST
     const expectedFrom = new Date(Date.UTC(2025, 10, 1) - 9 * 3600 * 1000)
     const expectedTo = new Date(
       Date.UTC(2026, 9, 31, 23, 59, 59, 999) - 9 * 3600 * 1000,

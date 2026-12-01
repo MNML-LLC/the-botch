@@ -15,8 +15,8 @@ import {
 } from '@/lib/date-utils';
 
 /**
- * Issue #426: availableYears / year= の UI 表示に使う年度ラベル。
- * `2026` → `"2026年度"` を返す (会計年度 11月開始 = JST 基準)。
+ * Issue #426 / #432: availableYears / year= の UI 表示に使う年度ラベル。
+ * `2027` → `"2027年度"` を返す (会計年度 11月開始 = JST 基準、終わる年で命名)。
  * 年セレクタ / チップなど「年」を表示する場所は常にこのヘルパー経由で表示する。
  */
 export const formatWarikanYearLabel = formatFiscalYearLabel;
@@ -108,8 +108,8 @@ export type WarikanMemberSummaryResponse = {
   eventCount: number;
   totalAmount: number;
   /**
-   * Issue #426: FY (会計年度, 11月始まり) の開始年 (JST)。降順。
-   * 例: `[2026, 2025, 2024]` は `2026年度` / `2025年度` / `2024年度` を意味する。
+   * Issue #426 / #432: 会計年度 (11月始まり) の表示年 (= 終わる年, JST)。降順。
+   * 例: `[2027, 2026, 2025]` は `2027年度` / `2026年度` / `2025年度` を意味する。
    * UI 側で表示する際は `formatWarikanYearLabel(y)` を通して「N年度」として見せること。
    */
   availableYears: number[];

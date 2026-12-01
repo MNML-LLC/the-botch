@@ -59,7 +59,7 @@ describe('GET /api/warikan/member-summary', () => {
     mockedEventFindMany
       .mockResolvedValueOnce([{ id: 'e1' }, { id: 'e2' }])
       .mockResolvedValueOnce([
-        // 2026-05-01 は FY25 (11月始まり年度は前年開始の 2025 年度)
+        // 2026-05-01 は 2026年度 (開始年 2025 / 表示年 2026)
         { displayDate: new Date('2026-05-01'), createdAt: new Date('2026-06-01') },
       ])
     mockedMemberFindMany.mockResolvedValue([
@@ -80,8 +80,8 @@ describe('GET /api/warikan/member-summary', () => {
     expect(status).toBe(200)
     expect(data.eventCount).toBe(2)
     expect(data.totalAmount).toBe(1500)
-    // Issue #426: availableYears は displayDate の FY (開始年, JST)
-    expect(data.availableYears).toEqual([2025])
+    // Issue #432: availableYears は displayDate の 年度「表示年 (終わる年)」(JST)
+    expect(data.availableYears).toEqual([2026])
     expect(data.balances).toEqual([
       { fromMemberId: 'a', toMemberId: 'b', amount: 1000 },
       { fromMemberId: 'b', toMemberId: 'c', amount: 500 },
@@ -187,14 +187,15 @@ describe('GET /api/warikan/member-summary', () => {
     expect(data.balances.map((b) => b.amount)).toEqual([5000, 1200, 100])
   })
 
-  test('year 指定 → CLOSED + FY (JST) 範囲が displayDate OR createdAt の形で where に反映される (Issue #426)', async () => {
+  test('year 指定 → CLOSED + 年度 (表示年=終わる年, JST) 範囲が displayDate OR createdAt の形で where に反映される (Issue #432)', async () => {
     mockedGroupBy.mockResolvedValue([])
     mockedEventFindMany
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
     mockedMemberFindMany.mockResolvedValue([])
 
-    await GET(createRequest('/api/warikan/member-summary', { searchParams: { year: '2025' } }))
+    // Issue #432: year=2026 = 「2026年度」(= 2025/11〜2026/10)
+    await GET(createRequest('/api/warikan/member-summary', { searchParams: { year: '2026' } }))
 
     const groupByArgs = mockedGroupBy.mock.calls[0][0] as {
       where: {
@@ -208,7 +209,7 @@ describe('GET /api/warikan/member-summary', () => {
       }
     }
     expect(groupByArgs.where.warikanEvent.status).toBe('CLOSED')
-    // FY2025 = 2025/11/1 00:00 JST 〜 2026/10/31 23:59:59.999 JST
+    // 2026年度 = 2025/11/1 00:00 JST 〜 2026/10/31 23:59:59.999 JST
     const expectedFrom = new Date(Date.UTC(2025, 10, 1) - 9 * 3600 * 1000)
     const expectedTo = new Date(
       Date.UTC(2026, 9, 31, 23, 59, 59, 999) - 9 * 3600 * 1000,
@@ -229,18 +230,18 @@ describe('GET /api/warikan/member-summary', () => {
     expect(data.error).toBeDefined()
   })
 
-  test('availableYears は displayDate (null なら createdAt) の FY 降順一意リスト (Issue #426)', async () => {
+  test('availableYears は displayDate (null なら createdAt) の年度「表示年 (終わる年)」降順一意リスト (Issue #432)', async () => {
     mockedGroupBy.mockResolvedValue([])
     mockedEventFindMany
       .mockResolvedValueOnce([]) // eventCount 用
       .mockResolvedValueOnce([
-        // displayDate 2024-06-01 → JST 6月 → FY2023
+        // displayDate 2024-06-01 → JST 6月 → 2024年度 (開始年 2023)
         { displayDate: new Date('2024-06-01T00:00:00.000Z'), createdAt: new Date('2024-07-01') },
-        // displayDate 2026-01-15 → JST 1月 → FY2025
+        // displayDate 2026-01-15 → JST 1月 → 2026年度 (開始年 2025)
         { displayDate: new Date('2026-01-15T00:00:00.000Z'), createdAt: new Date('2026-02-01') },
-        // displayDate 2024-11-20 → JST 11月 → FY2024
+        // displayDate 2024-11-20 → JST 11月 → 2025年度 (開始年 2024)
         { displayDate: new Date('2024-11-20T00:00:00.000Z'), createdAt: new Date('2024-12-01') },
-        // displayDate なし → createdAt 2025-12-10 → JST 12月 → FY2025
+        // displayDate なし → createdAt 2025-12-10 → JST 12月 → 2026年度 (開始年 2025)
         { displayDate: null, createdAt: new Date('2025-12-10T00:00:00.000Z') },
       ])
     mockedMemberFindMany.mockResolvedValue([])
@@ -248,8 +249,8 @@ describe('GET /api/warikan/member-summary', () => {
     const res = await GET(createRequest('/api/warikan/member-summary'))
     const { data } = await parseResponse<{ availableYears: number[] }>(res)
 
-    // FY2025 (重複は1つ), FY2024, FY2023
-    expect(data.availableYears).toEqual([2025, 2024, 2023])
+    // 2026年度 (重複は1つ), 2025年度, 2024年度
+    expect(data.availableYears).toEqual([2026, 2025, 2024])
   })
 
   test('members は balances に登場する ID のみ取得される', async () => {

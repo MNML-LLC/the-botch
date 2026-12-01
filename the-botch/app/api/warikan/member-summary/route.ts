@@ -4,7 +4,7 @@ import { handleApiError } from '@/lib/api-utils'
 import { Prisma } from '@/lib/generated/prisma/client'
 import { MEMBER_SELECT } from '@/lib/prisma-selects'
 import {
-  getFiscalYearFromDate,
+  getFiscalYearName,
   parsePeriodFromSearchParams,
 } from '@/lib/date-utils'
 import { validateYearSearchParam } from '@/lib/api-validation'
@@ -13,14 +13,14 @@ import { validateYearSearchParam } from '@/lib/api-validation'
 // クエリパラメータ:
 //   period=current-fy|last-fy|current-month|all|custom — 期間プリセット（優先）
 //   from / to                                           — カスタム範囲
-//   year=YYYY                                           — 後方互換（年度 FY: year=2026 → 2026/11〜2027/10, JST）
+//   year=YYYY                                           — 後方互換（年度表示年: year=2027 → 2026/11〜2027/10, JST）
 //
 // 全 CLOSED イベントの精算結果（WarikanSettlement）を集計し、
 // メンバー間の純収支（ネット化した送金指示）を返す。
 //
-// Issue #426: 期間判定はイベント日 (displayDate) 基準。
+// Issue #426 / #432: 期間判定はイベント日 (displayDate) 基準。
 //   displayDate が null の行は createdAt にフォールバックする (OR 条件)。
-//   availableYears も displayDate 基準の会計年度 (開始年, JST) を返す。
+//   availableYears は displayDate 基準の会計年度「表示年 (終わる年)」(JST) を返す。
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url)
@@ -114,11 +114,12 @@ export async function GET(request: NextRequest) {
     balances.sort((a, b) => b.amount - a.amount)
 
     const totalAmount = balances.reduce((sum, b) => sum + b.amount, 0)
-    // Issue #426: availableYears は displayDate (nullなら createdAt) 基準の会計年度 (開始年, JST)
+    // Issue #432: availableYears は displayDate (nullなら createdAt) 基準の会計年度「表示年 (終わる年)」(JST)。
+    // 例: displayDate=2026-05-01 → 開始年 2025 → 表示年 2026 (= 「2026年度」)
     const availableYears = Array.from(
       new Set(
         availableYearsRows.map((r) =>
-          getFiscalYearFromDate(r.displayDate ?? r.createdAt),
+          getFiscalYearName(r.displayDate ?? r.createdAt),
         ),
       ),
     ).sort((a, b) => b - a)

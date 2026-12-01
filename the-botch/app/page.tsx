@@ -192,7 +192,8 @@ async function fetchDashboardData() {
     otokogiTop,
     summary,
     today,
-    yearLabel: `${fy.fy}年度`,
+    // Issue #432: 年度は終わる年で呼ぶ (2026/11〜2027/10 = 「2027年度」)
+    yearLabel: fy.label,
   };
 }
 

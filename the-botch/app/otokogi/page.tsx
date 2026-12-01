@@ -11,7 +11,7 @@ import { Swords, Trophy } from 'lucide-react';
 import { useOtokogiBadges, useOtokogiEvents, useOtokogiRanking } from '@/hooks/use-otokogi';
 import { useScrollRestoration } from '@/hooks/use-scroll-restoration';
 import { Yen } from '@/components/ui/yen';
-import { formatDateBoth, getPeriodRange } from '@/lib/date-utils';
+import { formatDateBoth, getFiscalYearRange, getPeriodRange } from '@/lib/date-utils';
 import type { PeriodState } from '@/lib/date-utils';
 import { PeriodFilter, DEFAULT_PERIOD_STATE } from '@/components/ui/period-filter';
 import { ClutchBadge } from '@/components/otokogi/clutch-badge';
@@ -88,19 +88,19 @@ function formatPeriodRangeText(period: PeriodState, now: Date): string | null {
   return `${fromText} 〜 ${toText}`;
 }
 
-// 期間の状態ラベル: FY (今期は "進行中" を付ける) / 月 / カスタム / 通算
+// 期間の状態ラベル: 年度 (今期は "進行中" を付ける) / 月 / カスタム / 通算
+// Issue #432: 年度は終わる年で呼ぶ (2026/11〜2027/10 = 「2027年度」)。
+// `getFiscalYearRange().label` が終わる年ベースの "N年度" を返す。
 function formatPeriodStatusText(period: PeriodState, now: Date): string {
-  const r = getPeriodRange(period.period, now, { from: period.from, to: period.to });
   switch (period.period) {
     case 'current-fy': {
-      const inProgress = r.to && now <= r.to;
-      // 11月始まり FY — 年末時点だと翌暦年が FY の表示年になるので r.from から FY を算出
-      const fyShort = r.from ? r.from.getFullYear() % 100 : now.getFullYear() % 100;
-      return `FY${fyShort.toString().padStart(2, '0')}${inProgress ? ' 進行中' : ''}`;
+      const fy = getFiscalYearRange(now, 0);
+      const inProgress = now <= fy.to;
+      return `${fy.label}${inProgress ? ' 進行中' : ''}`;
     }
     case 'last-fy': {
-      const fyShort = r.from ? r.from.getFullYear() % 100 : (now.getFullYear() - 1) % 100;
-      return `FY${fyShort.toString().padStart(2, '0')}`;
+      const fy = getFiscalYearRange(now, -1);
+      return fy.label;
     }
     case 'current-month':
       return `${now.getFullYear()}年${now.getMonth() + 1}月`;
@@ -162,7 +162,7 @@ function OtokogiPageInner() {
   // Issue #368 / #401 / #406: 期間内獲得称号 chip を各行に表示するため badgesByMember を取得
   const { badgesByMember } = useOtokogiBadges(period);
 
-  // Issue #406: 期間 header に表示する "YYYY年M月D日 〜 YYYY年M月D日" と "FY26 進行中" を導出
+  // Issue #406 / #432: 期間 header に表示する "YYYY年M月D日 〜 YYYY年M月D日" と "2027年度 進行中" を導出
   const now = useMemo(() => new Date(), []);
   const periodRangeText = useMemo(
     () => formatPeriodRangeText(period, now),

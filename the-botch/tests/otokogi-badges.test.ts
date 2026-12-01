@@ -17,9 +17,10 @@ import {
 } from '@/lib/otokogi-badges'
 
 // 最小の context ヘルパー
+// Issue #432: 期間ラベルは「終わる年」ベース (例: 2027年度)
 function makeCtx(overrides: Partial<BadgeContext>): BadgeContext {
   return {
-    periodLabel: 'FY26',
+    periodLabel: '2027年度',
     streaks: [],
     memberSummaries: [],
     ...overrides,
@@ -54,8 +55,8 @@ describe('computeBadges', () => {
       const badges = computeBadges('a', ctx)
       const mvp = badges.find((b) => b.kind === 'mvp')
       expect(mvp).toBeDefined()
-      expect(mvp?.id).toBe('mvp-FY26')
-      expect(mvp?.label).toBe('FY26 MVP (総額)')
+      expect(mvp?.id).toBe('mvp-2027年度')
+      expect(mvp?.label).toBe('2027年度 MVP (総額)')
     })
 
     test('2 位以下のメンバーには MVP は付与されない', () => {
@@ -116,8 +117,8 @@ describe('computeBadges', () => {
       const badges = computeBadges('a', ctx)
       const shadow = badges.find((b) => b.kind === 'shadow-otokogi-king')
       expect(shadow).toBeDefined()
-      expect(shadow?.id).toBe('shadow-otokogi-king-FY26')
-      expect(shadow?.label).toBe('FY26 裏男気王')
+      expect(shadow?.id).toBe('shadow-otokogi-king-2027年度')
+      expect(shadow?.label).toBe('2027年度 裏男気王')
       expect(shadow?.description).toContain('¥66,000')
     })
 
@@ -180,8 +181,8 @@ describe('computeBadges', () => {
       const badges = computeBadges('a', ctx)
       const countKing = badges.find((b) => b.kind === 'count-king')
       expect(countKing).toBeDefined()
-      expect(countKing?.id).toBe('count-king-FY26')
-      expect(countKing?.label).toBe('FY26 男気量産王')
+      expect(countKing?.id).toBe('count-king-2027年度')
+      expect(countKing?.label).toBe('2027年度 男気量産王')
       expect(countKing?.description).toContain('30 回')
     })
 

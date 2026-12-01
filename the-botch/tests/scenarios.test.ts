@@ -391,14 +391,14 @@ describe('シナリオ2: 漢気フロー', () => {
   })
 
   test('統計APIに年度フィルター適用', async () => {
-    // Issue #426: year=YYYY は会計年度 (JST, 11 月始まり) semantics。
-    // テストデータは eventDate=2026-03-08 → FY2025 (2025/11〜2026/10) に属する。
+    // Issue #432: year=YYYY は会計年度の表示年 (終わる年)。
+    // テストデータは eventDate=2026-03-08 → 2026年度 (= 2025/11〜2026/10) に属する。
     const res = await getOtokogiStats(
-      createRequest('/api/otokogi/stats', { searchParams: { year: '2025' } })
+      createRequest('/api/otokogi/stats', { searchParams: { year: '2026' } })
     )
     const { status, data } = await parseResponse<{ totalCount: number }>(res)
     expect(status).toBe(200)
-    // FY2025 のデータが含まれる (2026-03-08 → FY2025)
+    // 2026年度 のデータが含まれる (2026-03-08 → 2026年度)
     expect(data.totalCount).toBeGreaterThan(0)
   })
 
@@ -657,14 +657,14 @@ describe('シナリオ5: メンバーCRUD', () => {
 // ============================================================
 describe('シナリオ6: 年度フィルター', () => {
   test('漢気一覧に年度フィルター適用', async () => {
-    // Issue #426: year=YYYY は会計年度 (JST, 11 月始まり) semantics。
-    // FY2025 = 2025/11/1 〜 2026/10/31 JST。
+    // Issue #432: year=YYYY は会計年度の表示年 (終わる年)。
+    // year=2026 = 「2026年度」(= 2025/11/1 〜 2026/10/31 JST)。
     const res = await getOtokogiAll(
-      createRequest('/api/otokogi', { searchParams: { year: '2025' } })
+      createRequest('/api/otokogi', { searchParams: { year: '2026' } })
     )
     const { status, data } = await parseResponse<{ data: { eventDate: string }[]; nextCursor: string | null }>(res)
     expect(status).toBe(200)
-    // 全てのイベントが FY2025 範囲 (2025-11-01 〜 2026-10-31 JST) に収まる
+    // 全てのイベントが 2026年度 範囲 (2025-11-01 〜 2026-10-31 JST) に収まる
     const fromMs = Date.UTC(2025, 10, 1) - 9 * 3600 * 1000
     const toMs = Date.UTC(2026, 9, 31, 23, 59, 59, 999) - 9 * 3600 * 1000
     for (const event of data.data) {
@@ -686,14 +686,22 @@ describe('シナリオ6: 年度フィルター', () => {
   })
 
   test('割り勘一覧に年度フィルター適用', async () => {
+    // Issue #432: year=YYYY は会計年度の表示年 (終わる年)。
+    // year=2027 = 「2027年度」(= 2026/11/1 〜 2027/10/31 JST)。
     const res = await getWarikanAll(
-      createRequest('/api/warikan', { searchParams: { year: '2026' } })
+      createRequest('/api/warikan', { searchParams: { year: '2027' } })
     )
-    const { status, data } = await parseResponse<{ data: { createdAt: string }[]; nextCursor: string | null }>(res)
+    const { status, data } = await parseResponse<{ data: { displayDate: string | null; createdAt: string }[]; nextCursor: string | null }>(res)
     expect(status).toBe(200)
+    // 全てのイベントが 2027年度 範囲 (2026-11-01 〜 2027-10-31 JST) に収まる
+    const fromMs = Date.UTC(2026, 10, 1) - 9 * 3600 * 1000
+    const toMs = Date.UTC(2027, 9, 31, 23, 59, 59, 999) - 9 * 3600 * 1000
     for (const event of data.data) {
-      const year = new Date(event.createdAt).getFullYear()
-      expect(year).toBe(2026)
+      // displayDate を優先、null なら createdAt にフォールバック (API 側の挙動と揃える)
+      const refDate = event.displayDate ? new Date(event.displayDate) : new Date(event.createdAt)
+      const t = refDate.getTime()
+      expect(t).toBeGreaterThanOrEqual(fromMs)
+      expect(t).toBeLessThanOrEqual(toMs)
     }
   })
 
@@ -707,15 +715,16 @@ describe('シナリオ6: 年度フィルター', () => {
   })
 
   test('統計APIに年度フィルター適用', async () => {
+    // Issue #432: year=2027 = 「2027年度」(= 2026/11〜2027/10)
     const resAll = await getOtokogiStats(createRequest('/api/otokogi/stats'))
-    const res2026 = await getOtokogiStats(
-      createRequest('/api/otokogi/stats', { searchParams: { year: '2026' } })
+    const res2027 = await getOtokogiStats(
+      createRequest('/api/otokogi/stats', { searchParams: { year: '2027' } })
     )
     const { data: dataAll } = await parseResponse<{ totalCount: number }>(resAll)
-    const { data: data2026 } = await parseResponse<{ totalCount: number }>(res2026)
+    const { data: data2027 } = await parseResponse<{ totalCount: number }>(res2027)
 
-    // 全期間のイベント数 ≥ 2026年のイベント数
-    expect(dataAll.totalCount).toBeGreaterThanOrEqual(data2026.totalCount)
+    // 全期間のイベント数 ≥ 2027年度のイベント数
+    expect(dataAll.totalCount).toBeGreaterThanOrEqual(data2027.totalCount)
   })
 })
 

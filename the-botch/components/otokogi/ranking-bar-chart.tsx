@@ -62,7 +62,7 @@ function rankTier(rank: number): RankTier {
 export type RankingBarChartProps = {
   // 期間レンジ文字列 (例: "2026年11月1日 〜 2027年10月31日")。null なら "通算" 扱い
   periodRangeText: string | null
-  // 期間名ラベル (例: "FY26 進行中" / "通算" / "2026/11月")
+  // 期間名ラベル (例: "2027年度 進行中" / "通算" / "2026/11月")
   periodStatusText: string
   // ランキングデータ (totalPaid DESC, rank 付与済み)
   ranking: OtokogiRankingEntry[]

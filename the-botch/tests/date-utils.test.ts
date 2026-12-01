@@ -9,9 +9,10 @@ import {
   formatDateAbs,
   formatDateRel,
   formatDateBoth,
-  getFiscalYear,
   getFiscalYearFromDate,
+  getFiscalYearName,
   getFiscalYearRange,
+  getFiscalYearRangeByStartYear,
   getCurrentMonthRange,
   getPeriodRange,
   appendPeriodSearchParams,
@@ -68,44 +69,6 @@ describe('formatDateBoth', () => {
   })
 })
 
-describe('getFiscalYear (11月始まり)', () => {
-  test('FY境界: 10/31 は FY25 Q4', () => {
-    const r = getFiscalYear(new Date(2026, 9, 31))
-    expect(r.fy).toBe(2025)
-    expect(r.quarter).toBe(4)
-    expect(r.label).toBe('FY25 Q4 (2025/11〜2026/10)')
-  })
-
-  test('FY境界: 11/1 は FY26 Q1', () => {
-    const r = getFiscalYear(new Date(2026, 10, 1))
-    expect(r.fy).toBe(2026)
-    expect(r.quarter).toBe(1)
-    expect(r.label).toBe('FY26 Q1 (2026/11〜2027/10)')
-    expect(r.from.getFullYear()).toBe(2026)
-    expect(r.from.getMonth()).toBe(10) // 11月
-    expect(r.to.getFullYear()).toBe(2027)
-    expect(r.to.getMonth()).toBe(9) // 10月
-  })
-
-  test('四半期の割り当て', () => {
-    expect(getFiscalYear(new Date(2026, 10, 15)).quarter).toBe(1) // 11月
-    expect(getFiscalYear(new Date(2026, 11, 15)).quarter).toBe(1) // 12月
-    expect(getFiscalYear(new Date(2027, 0, 15)).quarter).toBe(1) // 1月
-    expect(getFiscalYear(new Date(2027, 1, 15)).quarter).toBe(2) // 2月
-    expect(getFiscalYear(new Date(2027, 3, 15)).quarter).toBe(2) // 4月
-    expect(getFiscalYear(new Date(2027, 4, 15)).quarter).toBe(3) // 5月
-    expect(getFiscalYear(new Date(2027, 6, 15)).quarter).toBe(3) // 7月
-    expect(getFiscalYear(new Date(2027, 7, 15)).quarter).toBe(4) // 8月
-    expect(getFiscalYear(new Date(2027, 9, 31)).quarter).toBe(4) // 10月
-  })
-
-  test('1月は前年始まりの FY に属する', () => {
-    const r = getFiscalYear(new Date(2027, 0, 15))
-    expect(r.fy).toBe(2026)
-    expect(r.label).toBe('FY26 Q1 (2026/11〜2027/10)')
-  })
-})
-
 describe('formatMonthLabel', () => {
   test('`YYYY/M` 形式', () => {
     expect(formatMonthLabel(new Date(2026, 10, 15))).toBe('2026/11')
@@ -135,52 +98,58 @@ describe('parseEventDate (既存)', () => {
   })
 })
 
-describe('getFiscalYearRange (JST ベース, Issue #426)', () => {
+describe('getFiscalYearRange (JST ベース, Issue #426 / #432)', () => {
   // JST 時刻を UTC Date で表現するヘルパー
   const jstDate = (y: number, m: number, d: number, h = 0, min = 0, s = 0, ms = 0) =>
     new Date(Date.UTC(y, m, d, h, min, s, ms) - JST_OFFSET_MS)
 
-  test('offset=0 (今期): JST 2026-11-01 00:00 は FY26 (2026/11〜2027/10)', () => {
+  test('offset=0 (今期): JST 2026-11-01 00:00 は開始年 2026 / 表示年 2027 (2026/11〜2027/10)', () => {
     const r = getFiscalYearRange(jstDate(2026, 10, 1), 0)
     expect(r.fy).toBe(2026)
     expect(r.from).toEqual(jstDate(2026, 10, 1, 0, 0, 0, 0))
     expect(r.to).toEqual(jstDate(2027, 9, 31, 23, 59, 59, 999))
-    expect(r.label).toBe('2026年度 (11月開始)')
+    // Issue #432: 年度は終わる年で呼ぶ
+    expect(r.label).toBe('2027年度')
   })
 
-  test('offset=-1 (前期): JST 2026-11-01 → FY25 (2025/11〜2026/10)', () => {
+  test('offset=-1 (前期): JST 2026-11-01 → 開始年 2025 / 表示年 2026 (2025/11〜2026/10)', () => {
     const r = getFiscalYearRange(jstDate(2026, 10, 1), -1)
     expect(r.fy).toBe(2025)
     expect(r.from).toEqual(jstDate(2025, 10, 1))
     expect(r.to).toEqual(jstDate(2026, 9, 31, 23, 59, 59, 999))
+    expect(r.label).toBe('2026年度')
   })
 
-  test('offset=1 (次期): JST 2026-11-01 → FY27', () => {
+  test('offset=1 (次期): JST 2026-11-01 → 開始年 2027 / 表示年 2028', () => {
     const r = getFiscalYearRange(jstDate(2026, 10, 1), 1)
     expect(r.fy).toBe(2027)
+    expect(r.label).toBe('2028年度')
   })
 
-  test('JST 境界 10/31 23:59 は前年 FY に属する (Issue #426)', () => {
+  test('JST 境界 10/31 23:59 は前年度に属する (Issue #432: 終わる年 = 2026年度)', () => {
     const r = getFiscalYearRange(jstDate(2026, 9, 31, 23, 59, 59, 999), 0)
     expect(r.fy).toBe(2025)
-    expect(r.label).toBe('2025年度 (11月開始)')
+    expect(r.label).toBe('2026年度')
   })
 
-  test('JST 境界 11/1 00:00 は当年 FY に属する (Issue #426)', () => {
+  test('JST 境界 11/1 00:00 は当年度に属する (Issue #432: 終わる年 = 2027年度)', () => {
     const r = getFiscalYearRange(jstDate(2026, 10, 1, 0, 0, 0, 0), 0)
     expect(r.fy).toBe(2026)
+    expect(r.label).toBe('2027年度')
   })
 
-  test('閏年 JST 2024/2/29 → FY23 (2023/11〜2024/10)', () => {
+  test('閏年 JST 2024/2/29 → 開始年 2023 / 表示年 2024 (2023/11〜2024/10)', () => {
     const r = getFiscalYearRange(jstDate(2024, 1, 29), 0)
     expect(r.fy).toBe(2023)
     expect(r.from).toEqual(jstDate(2023, 10, 1))
     expect(r.to).toEqual(jstDate(2024, 9, 31, 23, 59, 59, 999))
+    expect(r.label).toBe('2024年度')
   })
 
-  test('年末年始跨ぎ JST 2027/1/15 → FY26', () => {
+  test('年末年始跨ぎ JST 2027/1/15 → 開始年 2026 / 表示年 2027', () => {
     const r = getFiscalYearRange(jstDate(2027, 0, 15), 0)
     expect(r.fy).toBe(2026)
+    expect(r.label).toBe('2027年度')
   })
 
   test('ref 省略時は "今" を基準に動く', () => {
@@ -190,23 +159,55 @@ describe('getFiscalYearRange (JST ベース, Issue #426)', () => {
   })
 })
 
-describe('getFiscalYearFromDate (JST 境界, Issue #426)', () => {
+describe('getFiscalYearRangeByStartYear (Issue #432)', () => {
+  const jstDate = (y: number, m: number, d: number, h = 0, min = 0, s = 0, ms = 0) =>
+    new Date(Date.UTC(y, m, d, h, min, s, ms) - JST_OFFSET_MS)
+
+  test('開始年 2026 → 2026/11/1 JST 〜 2027/10/31 JST, label=2027年度', () => {
+    const r = getFiscalYearRangeByStartYear(2026)
+    expect(r.fy).toBe(2026)
+    expect(r.from).toEqual(jstDate(2026, 10, 1))
+    expect(r.to).toEqual(jstDate(2027, 9, 31, 23, 59, 59, 999))
+    expect(r.label).toBe('2027年度')
+  })
+})
+
+describe('getFiscalYearName (Issue #432: 年度名の共通関数)', () => {
+  const jstDate = (y: number, m: number, d: number, h = 0, min = 0, s = 0, ms = 0) =>
+    new Date(Date.UTC(y, m, d, h, min, s, ms) - JST_OFFSET_MS)
+
+  test('開始年 + 1 を返す (= 終わる年)', () => {
+    expect(getFiscalYearName(jstDate(2026, 10, 1))).toBe(2027) // 2026/11/1 JST → 2027年度
+    expect(getFiscalYearName(jstDate(2027, 0, 15))).toBe(2027) // 2027/1/15 JST → 2027年度
+    expect(getFiscalYearName(jstDate(2027, 9, 31, 23, 59))).toBe(2027) // 2027/10/31 23:59 → 2027年度
+  })
+
+  test('境界 (Issue #432 受け入れ条件): JST 10/31 23:59 → 2026年度 (= 2026)', () => {
+    expect(getFiscalYearName(jstDate(2026, 9, 31, 23, 59, 59, 999))).toBe(2026)
+  })
+
+  test('境界 (Issue #432 受け入れ条件): JST 11/1 00:00 → 2027年度 (= 2027)', () => {
+    expect(getFiscalYearName(jstDate(2026, 10, 1, 0, 0, 0, 0))).toBe(2027)
+  })
+})
+
+describe('getFiscalYearFromDate (JST 境界, Issue #426 / #432: 開始年基準)', () => {
   const jstDate = (y: number, m: number, d: number, h = 0, min = 0) =>
     new Date(Date.UTC(y, m, d, h, min) - JST_OFFSET_MS)
 
-  test('JST 10/31 23:59 → FY (前年開始)', () => {
+  test('JST 10/31 23:59 → 開始年 (前年)', () => {
     expect(getFiscalYearFromDate(jstDate(2026, 9, 31, 23, 59))).toBe(2025)
   })
 
-  test('JST 11/1 00:00 → FY (当年開始)', () => {
+  test('JST 11/1 00:00 → 開始年 (当年)', () => {
     expect(getFiscalYearFromDate(jstDate(2026, 10, 1, 0, 0))).toBe(2026)
   })
 
-  test('JST 2027/1/15 → FY2026', () => {
+  test('JST 2027/1/15 → 開始年 2026 (= 2027年度の内部表現)', () => {
     expect(getFiscalYearFromDate(jstDate(2027, 0, 15))).toBe(2026)
   })
 
-  test('JST 2026/5/15 → FY2025', () => {
+  test('JST 2026/5/15 → 開始年 2025 (= 2026年度の内部表現)', () => {
     expect(getFiscalYearFromDate(jstDate(2026, 4, 15))).toBe(2025)
   })
 })
@@ -260,7 +261,7 @@ describe('getCurrentMonthRange (JST 基準, 月初〜月末, Issue #426)', () =>
 })
 
 describe('getPeriodRange', () => {
-  const ref = new Date(2026, 10, 15) // 2026-11-15 (FY26 中盤)
+  const ref = new Date(2026, 10, 15) // 2026-11-15 (2027年度の中盤)
 
   // UTC Date を JST 側に戻して年月を読むユーティリティ
   const jstYear = (d: Date) =>
@@ -343,7 +344,7 @@ describe('parsePeriodFromSearchParams', () => {
   const jstMonth = (d: Date) =>
     new Date(d.getTime() + JST_OFFSET_MS).getUTCMonth()
 
-  test('period=current-fy → FY26', () => {
+  test('period=current-fy → 2027年度 (2026/11〜2027/10)', () => {
     const p = new URLSearchParams({ period: 'current-fy' })
     const r = parsePeriodFromSearchParams(p, now)
     expect(jstYear(r.from!)).toBe(2026)
@@ -351,7 +352,7 @@ describe('parsePeriodFromSearchParams', () => {
     expect(jstYear(r.to!)).toBe(2027)
   })
 
-  test('period=last-fy → FY25', () => {
+  test('period=last-fy → 2026年度 (2025/11〜2026/10)', () => {
     const p = new URLSearchParams({ period: 'last-fy' })
     const r = parsePeriodFromSearchParams(p, now)
     expect(jstYear(r.from!)).toBe(2025)
@@ -372,8 +373,8 @@ describe('parsePeriodFromSearchParams', () => {
     expect(r.to?.toISOString().slice(0, 10)).toBe('2026-06-30')
   })
 
-  test('backward compat: year=2026 → FY2026 = 2026/11/1 JST 〜 2027/10/31 JST (Issue #426)', () => {
-    const p = new URLSearchParams({ year: '2026' })
+  test('backward compat: year=2027 → 2027年度 (= 2026/11/1 JST 〜 2027/10/31 JST, Issue #432)', () => {
+    const p = new URLSearchParams({ year: '2027' })
     const r = parsePeriodFromSearchParams(p, now)
     // 2026/11/1 00:00 JST = UTC 2026/10/31 15:00
     expect(r.from).toEqual(new Date(Date.UTC(2026, 10, 1) - JST_OFFSET_MS))
@@ -383,13 +384,13 @@ describe('parsePeriodFromSearchParams', () => {
     )
   })
 
-  test('year=YYYY と period=current-fy は "今" が同じ FY なら同一範囲を返す (Issue #426)', () => {
-    // FY26 (2026/11〜2027/10) 中盤の今
-    const nowFy26 = new Date(Date.UTC(2027, 0, 15) - JST_OFFSET_MS) // JST 2027-01-15
-    const fromYear = parsePeriodFromSearchParams(new URLSearchParams({ year: '2026' }), nowFy26)
+  test('year=YYYY と period=current-fy は "今" が同じ年度なら同一範囲を返す (Issue #432)', () => {
+    // 2027年度 (2026/11〜2027/10) 中盤の今
+    const nowFy = new Date(Date.UTC(2027, 0, 15) - JST_OFFSET_MS) // JST 2027-01-15
+    const fromYear = parsePeriodFromSearchParams(new URLSearchParams({ year: '2027' }), nowFy)
     const fromPeriod = parsePeriodFromSearchParams(
       new URLSearchParams({ period: 'current-fy' }),
-      nowFy26,
+      nowFy,
     )
     expect(fromYear.from).toEqual(fromPeriod.from)
     expect(fromYear.to).toEqual(fromPeriod.to)
@@ -410,11 +411,13 @@ describe('parsePeriodFromSearchParams', () => {
   })
 })
 
-describe('formatFiscalYearLabel (Issue #426)', () => {
-  test('`N年度` 形式を返す', () => {
+describe('formatFiscalYearLabel (Issue #426 / #432)', () => {
+  test('表示年 (= 終わる年) を受け取って `N年度` 形式を返す', () => {
+    // Issue #432: availableYears や year= は表示年 (終わる年)。
+    // この関数はその数値をそのままラベル化する。
+    expect(formatFiscalYearLabel(2027)).toBe('2027年度')
     expect(formatFiscalYearLabel(2026)).toBe('2026年度')
     expect(formatFiscalYearLabel(2025)).toBe('2025年度')
-    expect(formatFiscalYearLabel(2024)).toBe('2024年度')
   })
 })
 
