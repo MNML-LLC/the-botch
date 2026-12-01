@@ -4,7 +4,7 @@ import { prisma } from '@/lib/prisma'
 import { handleApiError } from '@/lib/api-utils'
 import { getCachedStats, setCachedStats } from '@/lib/stats-cache'
 import { MEMBER_SELECT } from '@/lib/prisma-selects'
-import { getPeriodRange, type PeriodValue } from '@/lib/date-utils'
+import { parsePeriodFromSearchParams } from '@/lib/date-utils'
 import {
   CATEGORIES,
   classifyOtokogiEvent,
@@ -56,39 +56,38 @@ function buildDateSqlOe(fromDate: Date | null, toDate: Date | null, exclusive: b
 // GET /api/otokogi/stats — 男気統計情報（DB集計活用版）
 // クエリパラメータ:
 //   period=current-fy|last-fy|current-month|all|custom — 期間プリセット
-//   year=YYYY          — 会計年度フィルタ（後方互換）
+//   year=YYYY          — 会計年度フィルタ（後方互換, FY 開始年基準・JST）
 //   from=YYYY-MM-DD    — 開始日（period=custom 時 or 単独指定）
 //   to=YYYY-MM-DD      — 終了日
 //   memberIds=id1,id2  — メンバー絞り込み（カンマ区切り、省略時は全員）
+//
+// Issue #426: 期間解釈は /api/otokogi など他ルートと同じ parsePeriodFromSearchParams に
+// 一本化する。year=YYYY は FY (開始年, JST) = YYYY/11/1 〜 (YYYY+1)/10/31 とする。
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url)
-    const periodParam = searchParams.get('period') as PeriodValue | null
+    const periodParam = searchParams.get('period')
     const year = searchParams.get('year')
     const from = searchParams.get('from')
     const to = searchParams.get('to')
     const memberIdsParam = searchParams.get('memberIds')
     const memberIdList = memberIdsParam ? memberIdsParam.split(',').filter(Boolean) : []
 
-    // 日付フィルタ構築（period > from/to > year）
-    let fromDate: Date | null = null
-    let toDate: Date | null = null
-    const exclusive = false // 全モード lte（inclusive）
-
-    if (periodParam) {
-      const r = getPeriodRange(periodParam, new Date(), {
-        from: from ?? undefined,
-        to: to ?? undefined,
-      })
-      fromDate = r.from
-      toDate = r.to
-    } else if (from || to) {
-      fromDate = from ? new Date(from) : null
-      toDate = to ? new Date(to) : null
-    } else if (year) {
-      fromDate = new Date(`${Number(year) - 1}-11-01`)
-      toDate = new Date(`${year}-10-31`)
+    // year= は silently 無視されるのを防ぐため先に妥当性チェック (warikan 系と挙動を揃える)。
+    // parsePeriodFromSearchParams 内部は Number(yearParam) を使うので、同じ semantics で検証する。
+    if (year !== null && !periodParam && !from && !to) {
+      const parsedYear = Number(year)
+      if (!Number.isFinite(parsedYear) || parsedYear < 1970 || parsedYear > 9999) {
+        return NextResponse.json(
+          { error: 'year の指定が不正です' },
+          { status: 400 },
+        )
+      }
     }
+
+    // 日付フィルタ構築（period > from/to > year、全モード inclusive）
+    const { from: fromDate, to: toDate } = parsePeriodFromSearchParams(searchParams)
+    const exclusive = false
 
     // キャッシュキー
     const cacheKey = (periodParam || from || to || memberIdList.length > 0)

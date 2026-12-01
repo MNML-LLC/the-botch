@@ -154,6 +154,82 @@ describe('GET /api/otokogi/stats — 必須フィールドのガード (Issue #3
 })
 
 // Issue #391 A1: 男気ランキング (otokogiByMember) と 収支表 (member-summary) の数字一致
+// Issue #426: year= / period= が /api/otokogi など他ルートと同じ FY (JST) 範囲を生成すること
+describe('GET /api/otokogi/stats — year= / period= が共通関数 (parsePeriodFromSearchParams) 経由 (Issue #426)', () => {
+  test('year=2026 → aggregate.where.eventDate が FY2026 (2026/11/1〜2027/10/31 JST) になる', async () => {
+    setupHappyPath({ totalCount: 0, totalAmount: 0, categoryEvents: [] })
+
+    const req = createRequest('/api/otokogi/stats', {
+      searchParams: { year: '2026' },
+    })
+    const res = await GET(req)
+    expect(res.status).toBe(200)
+
+    // mockAggregate が FY2026 範囲 (JST) の where で呼ばれていること
+    const JST = 9 * 3600 * 1000
+    const expectedFrom = new Date(Date.UTC(2026, 10, 1) - JST)
+    const expectedTo = new Date(Date.UTC(2027, 9, 31, 23, 59, 59, 999) - JST)
+    const aggregateCall = mockAggregate.mock.calls[0][0] as {
+      where: { eventDate: { gte: Date; lte: Date } }
+    }
+    expect(aggregateCall.where.eventDate.gte).toEqual(expectedFrom)
+    expect(aggregateCall.where.eventDate.lte).toEqual(expectedTo)
+  })
+
+  test('year=2026 と period=current-fy は "今" が FY2026 内なら同一範囲になる', async () => {
+    // JST 2027/1/15 は FY2026 (2026/11〜2027/10) の真ん中
+    const JST = 9 * 3600 * 1000
+    const nowInFy26 = new Date(Date.UTC(2027, 0, 15) - JST)
+    vi.useFakeTimers()
+    vi.setSystemTime(nowInFy26)
+    try {
+      setupHappyPath({ totalCount: 0, totalAmount: 0, categoryEvents: [] })
+
+      await GET(createRequest('/api/otokogi/stats', { searchParams: { year: '2026' } }))
+      await GET(createRequest('/api/otokogi/stats', { searchParams: { period: 'current-fy' } }))
+
+      const yearCall = mockAggregate.mock.calls[0][0] as {
+        where: { eventDate: { gte: Date; lte: Date } }
+      }
+      const periodCall = mockAggregate.mock.calls[1][0] as {
+        where: { eventDate: { gte: Date; lte: Date } }
+      }
+      expect(yearCall.where.eventDate.gte).toEqual(periodCall.where.eventDate.gte)
+      expect(yearCall.where.eventDate.lte).toEqual(periodCall.where.eventDate.lte)
+      expect(yearCall.where.eventDate.gte).toEqual(
+        new Date(Date.UTC(2026, 10, 1) - JST),
+      )
+      expect(yearCall.where.eventDate.lte).toEqual(
+        new Date(Date.UTC(2027, 9, 31, 23, 59, 59, 999) - JST),
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  test('year が非数値 → 400 (warikan 系と挙動を揃える)', async () => {
+    const res = await GET(
+      createRequest('/api/otokogi/stats', { searchParams: { year: 'abc' } }),
+    )
+    const { status, data } = await parseResponse<{ error: string }>(res)
+    expect(status).toBe(400)
+    expect(data.error).toContain('year')
+    expect(mockAggregate).not.toHaveBeenCalled()
+  })
+
+  test('year が範囲外 (1800 / 99999) → 400', async () => {
+    const res1 = await GET(
+      createRequest('/api/otokogi/stats', { searchParams: { year: '1800' } }),
+    )
+    expect((await parseResponse(res1)).status).toBe(400)
+    const res2 = await GET(
+      createRequest('/api/otokogi/stats', { searchParams: { year: '99999' } }),
+    )
+    expect((await parseResponse(res2)).status).toBe(400)
+    expect(mockAggregate).not.toHaveBeenCalled()
+  })
+})
+
 describe('GET /api/otokogi/stats — otokogiByMember は member-summary と同じ net 計算 (Issue #391 A1)', () => {
   test('otokogiAmount = actualPaid - shouldHavePaid の形で返る (raw SQL 結果を素通し)', async () => {
     mockAggregate.mockResolvedValue({ _count: 2, _sum: { amount: 30000 } })

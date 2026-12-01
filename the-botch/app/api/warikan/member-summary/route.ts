@@ -26,8 +26,11 @@ export async function GET(request: NextRequest) {
     const yearParam = searchParams.get('year')
 
     // year= が渡ってきたら数値妥当性だけ先に確認 (parsePeriodFromSearchParams は silently 無視するため)。
+    // parsePeriodFromSearchParams は Number(yearParam) を使うので、同じ semantics で検証する
+    // ("2026x" は parseInt だと 2026 として通ってしまうが Number では NaN になるため、
+    //  Number で揃える)。
     if (yearParam !== null && !searchParams.get('period') && !searchParams.get('from') && !searchParams.get('to')) {
-      const parsed = Number.parseInt(yearParam, 10)
+      const parsed = Number(yearParam)
       if (!Number.isFinite(parsed) || parsed < 1970 || parsed > 9999) {
         return NextResponse.json(
           { error: 'year の指定が不正です' },
