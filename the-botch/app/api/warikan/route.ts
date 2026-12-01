@@ -4,7 +4,11 @@ import { handleApiError } from '@/lib/api-utils'
 import { Prisma, WarikanStatus } from '@/lib/generated/prisma/client'
 import { computeDisplayDate, parsePeriodFromSearchParams } from '@/lib/date-utils'
 import { MEMBER_SELECT } from '@/lib/prisma-selects'
-import { readJsonBody, validationErrorResponse } from '@/lib/api-validation'
+import {
+  readJsonBody,
+  validationErrorResponse,
+  validateYearSearchParam,
+} from '@/lib/api-validation'
 import { createWarikanSchema } from '@/lib/schemas/warikan'
 
 /**
@@ -35,23 +39,11 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status')
     const cursor = searchParams.get('cursor')
-    const yearParam = searchParams.get('year')
     const take = 20
 
-    // year= は非数値だと parsePeriodFromSearchParams が silently 無視するため、
-    // ここで明示的に 400 にして member-summary と挙動を揃える (Issue #426)。
-    // parsePeriodFromSearchParams は Number(yearParam) を使うので、同じ semantics で検証する
-    // ("2026x" は parseInt だと 2026 として通ってしまうが Number では NaN になるため、
-    //  Number で揃える)。
-    if (yearParam !== null && !searchParams.get('period') && !searchParams.get('from') && !searchParams.get('to')) {
-      const parsedYear = Number(yearParam)
-      if (!Number.isFinite(parsedYear) || parsedYear < 1970 || parsedYear > 9999) {
-        return NextResponse.json(
-          { error: 'year の指定が不正です' },
-          { status: 400 },
-        )
-      }
-    }
+    // Issue #426: year= の妥当性を共通ヘルパーで検証 (非数値 / 範囲外は 400)
+    const yearError = validateYearSearchParam(searchParams)
+    if (yearError) return yearError
 
     const where: Prisma.WarikanEventWhereInput = {}
 

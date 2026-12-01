@@ -19,6 +19,7 @@ import {
   formatMonthLabel,
   parseEventDate,
   computeDisplayDate,
+  formatFiscalYearLabel,
 } from '@/lib/date-utils'
 
 const JST_OFFSET_MS = 9 * 60 * 60 * 1000
@@ -210,16 +211,51 @@ describe('getFiscalYearFromDate (JST 境界, Issue #426)', () => {
   })
 })
 
-describe('getCurrentMonthRange', () => {
-  test('月初〜現在時刻', () => {
-    const ref = new Date(2026, 10, 15, 14, 30)
+describe('getCurrentMonthRange (JST 基準, 月初〜月末, Issue #426)', () => {
+  // JST 時刻を UTC Date で表現するヘルパー
+  const jstDate = (y: number, m: number, d: number, h = 0, min = 0) =>
+    new Date(Date.UTC(y, m, d, h, min) - JST_OFFSET_MS)
+
+  test('JST 2026-11-15 14:30 → from=JST 11/1 00:00, to=JST 11/30 23:59:59.999', () => {
+    const ref = jstDate(2026, 10, 15, 14, 30)
     const r = getCurrentMonthRange(ref)
-    expect(r.from.getFullYear()).toBe(2026)
-    expect(r.from.getMonth()).toBe(10)
-    expect(r.from.getDate()).toBe(1)
-    expect(r.to.getFullYear()).toBe(2026)
-    expect(r.to.getDate()).toBe(15)
+    expect(r.from).toEqual(jstDate(2026, 10, 1, 0, 0))
+    // JST 11/30 23:59:59.999 = JST 12/1 00:00 の 1ms 前
+    expect(r.to).toEqual(new Date(Date.UTC(2026, 11, 1) - JST_OFFSET_MS - 1))
     expect(r.label).toBe('2026/11月')
+  })
+
+  test('JST 境界 2026-10-31T15:00Z (= JST 2026-11-01 00:00) は 11 月に属する', () => {
+    const ref = new Date('2026-10-31T15:00:00.000Z')
+    const r = getCurrentMonthRange(ref)
+    expect(r.from).toEqual(jstDate(2026, 10, 1, 0, 0))
+    expect(r.to).toEqual(new Date(Date.UTC(2026, 11, 1) - JST_OFFSET_MS - 1))
+    expect(r.label).toBe('2026/11月')
+  })
+
+  test('JST 境界 2026-10-31T14:59Z (= JST 2026-10-31 23:59) は 10 月に属する', () => {
+    const ref = new Date('2026-10-31T14:59:00.000Z')
+    const r = getCurrentMonthRange(ref)
+    expect(r.from).toEqual(jstDate(2026, 9, 1, 0, 0))
+    expect(r.to).toEqual(new Date(Date.UTC(2026, 10, 1) - JST_OFFSET_MS - 1))
+    expect(r.label).toBe('2026/10月')
+  })
+
+  test('to は月末 (今月の先の予定も今月に入る): JST 2026-11-01 の時点で to は 11/30 23:59', () => {
+    const ref = jstDate(2026, 10, 1, 0, 0)
+    const r = getCurrentMonthRange(ref)
+    // 11/19 のイベント (= 今月の "先" の予定) も to <= 範囲内
+    const future = jstDate(2026, 10, 19, 10, 0)
+    expect(future.getTime()).toBeGreaterThan(ref.getTime())
+    expect(future.getTime()).toBeLessThanOrEqual(r.to.getTime())
+  })
+
+  test('年またぎ: JST 2027-01-10 → from=JST 1/1, to=JST 1/31 23:59:59.999', () => {
+    const ref = jstDate(2027, 0, 10)
+    const r = getCurrentMonthRange(ref)
+    expect(r.from).toEqual(jstDate(2027, 0, 1))
+    expect(r.to).toEqual(new Date(Date.UTC(2027, 1, 1) - JST_OFFSET_MS - 1))
+    expect(r.label).toBe('2027/1月')
   })
 })
 
@@ -232,10 +268,13 @@ describe('getPeriodRange', () => {
   const jstMonth = (d: Date) =>
     new Date(d.getTime() + JST_OFFSET_MS).getUTCMonth()
 
-  test('current-month', () => {
-    const r = getPeriodRange('current-month', ref)
-    expect(r.from?.getDate()).toBe(1)
-    expect(r.to?.getDate()).toBe(15)
+  test('current-month (JST 月初〜月末, Issue #426)', () => {
+    // ref = JST 2026-11-15 中盤 (TZ 独立にするため UTC で明示的に組む)
+    const refJst = new Date(Date.UTC(2026, 10, 15, 9, 0) - JST_OFFSET_MS)
+    const r = getPeriodRange('current-month', refJst)
+    // JST 11/1 00:00 と JST 11/30 23:59:59.999
+    expect(r.from).toEqual(new Date(Date.UTC(2026, 10, 1) - JST_OFFSET_MS))
+    expect(r.to).toEqual(new Date(Date.UTC(2026, 11, 1) - JST_OFFSET_MS - 1))
     expect(r.label).toBe('今月')
   })
 
@@ -368,6 +407,14 @@ describe('parsePeriodFromSearchParams', () => {
     const r = parsePeriodFromSearchParams(p, now)
     expect(r.from).toBeNull()
     expect(r.to).toBeNull()
+  })
+})
+
+describe('formatFiscalYearLabel (Issue #426)', () => {
+  test('`N年度` 形式を返す', () => {
+    expect(formatFiscalYearLabel(2026)).toBe('2026年度')
+    expect(formatFiscalYearLabel(2025)).toBe('2025年度')
+    expect(formatFiscalYearLabel(2024)).toBe('2024年度')
   })
 })
 

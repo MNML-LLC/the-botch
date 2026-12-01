@@ -167,25 +167,35 @@ export function getFiscalYearRange(
 }
 
 /**
- * 指定日が属する「月初から現在時刻まで」の範囲
+ * 指定日が属する「月初〜月末」の範囲 (JST 基準)
+ * Issue #426: Vercel UTC 実行でも JST 基準の月で判定する。
+ * `to` は月末 23:59:59.999 JST (今月の先の予定も今月扱いになる — displayDate 基準フィルタのため)。
+ *
+ * 例: ref = 2026-10-31T15:00:00Z (= JST 2026-11-01 00:00) → 2026年11月の範囲を返す。
  */
 export function getCurrentMonthRange(ref: Date = new Date()): {
   from: Date
   to: Date
   label: string
 } {
-  const from = new Date(ref.getFullYear(), ref.getMonth(), 1, 0, 0, 0, 0)
-  const to = new Date(
-    ref.getFullYear(),
-    ref.getMonth(),
-    ref.getDate(),
-    23,
-    59,
-    59,
-    999,
-  )
-  const label = `${ref.getFullYear()}/${ref.getMonth() + 1}月`
+  const jst = new Date(ref.getTime() + JST_OFFSET_MS)
+  const y = jst.getUTCFullYear()
+  const m = jst.getUTCMonth() // 0-11
+  // JST y/m/1 00:00 = UTC (y, m, 1) - 9h
+  const from = new Date(Date.UTC(y, m, 1, 0, 0, 0, 0) - JST_OFFSET_MS)
+  // JST 月末 23:59:59.999 = JST 翌月 1 日の 1ms 前 = UTC (y, m+1, 1) - 9h - 1ms
+  const to = new Date(Date.UTC(y, m + 1, 1, 0, 0, 0, 0) - JST_OFFSET_MS - 1)
+  const label = `${y}/${m + 1}月`
   return { from, to, label }
+}
+
+/**
+ * FY 開始年 (2026 等) を "2026年度" 表記にする UI ヘルパー。
+ * Issue #426: availableYears が FY 開始年 (JST) に変わったため、
+ * 年セレクタや年ラベルは常にこの関数を通すこと。
+ */
+export function formatFiscalYearLabel(startYear: number): string {
+  return `${startYear}年度`
 }
 
 /**

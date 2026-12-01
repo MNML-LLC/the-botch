@@ -10,8 +10,16 @@ import {
 } from '@tanstack/react-query';
 import {
   appendPeriodSearchParams,
+  formatFiscalYearLabel,
   type PeriodState,
 } from '@/lib/date-utils';
+
+/**
+ * Issue #426: availableYears / year= の UI 表示に使う年度ラベル。
+ * `2026` → `"2026年度"` を返す (会計年度 11月開始 = JST 基準)。
+ * 年セレクタ / チップなど「年」を表示する場所は常にこのヘルパー経由で表示する。
+ */
+export const formatWarikanYearLabel = formatFiscalYearLabel;
 
 function periodKey(state: PeriodState): string {
   return state.period === 'custom'
@@ -99,6 +107,11 @@ export type WarikanMemberSummaryResponse = {
   balances: WarikanMemberSummaryBalance[];
   eventCount: number;
   totalAmount: number;
+  /**
+   * Issue #426: FY (会計年度, 11月始まり) の開始年 (JST)。降順。
+   * 例: `[2026, 2025, 2024]` は `2026年度` / `2025年度` / `2024年度` を意味する。
+   * UI 側で表示する際は `formatWarikanYearLabel(y)` を通して「N年度」として見せること。
+   */
   availableYears: number[];
 };
 

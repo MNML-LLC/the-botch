@@ -5,6 +5,7 @@ import { handleApiError } from '@/lib/api-utils'
 import { getCachedStats, setCachedStats } from '@/lib/stats-cache'
 import { MEMBER_SELECT } from '@/lib/prisma-selects'
 import { parsePeriodFromSearchParams } from '@/lib/date-utils'
+import { validateYearSearchParam } from '@/lib/api-validation'
 import {
   CATEGORIES,
   classifyOtokogiEvent,
@@ -73,26 +74,21 @@ export async function GET(request: NextRequest) {
     const memberIdsParam = searchParams.get('memberIds')
     const memberIdList = memberIdsParam ? memberIdsParam.split(',').filter(Boolean) : []
 
-    // year= は silently 無視されるのを防ぐため先に妥当性チェック (warikan 系と挙動を揃える)。
-    // parsePeriodFromSearchParams 内部は Number(yearParam) を使うので、同じ semantics で検証する。
-    if (year !== null && !periodParam && !from && !to) {
-      const parsedYear = Number(year)
-      if (!Number.isFinite(parsedYear) || parsedYear < 1970 || parsedYear > 9999) {
-        return NextResponse.json(
-          { error: 'year の指定が不正です' },
-          { status: 400 },
-        )
-      }
-    }
+    // Issue #426: year= の妥当性を共通ヘルパーで検証 (非数値 / 範囲外は 400)
+    const yearError = validateYearSearchParam(searchParams)
+    if (yearError) return yearError
 
     // 日付フィルタ構築（period > from/to > year、全モード inclusive）
     const { from: fromDate, to: toDate } = parsePeriodFromSearchParams(searchParams)
     const exclusive = false
 
     // キャッシュキー
+    // Issue #426: year= の semantics が「暦年」→「会計年度 (JST)」に変わったため、
+    // `fy:` 接頭辞を付けて旧キャッシュと衝突しないようにする (デプロイ直後の
+    // in-memory 残留キャッシュが古い semantics のデータを返す事故を防ぐ)。
     const cacheKey = (periodParam || from || to || memberIdList.length > 0)
       ? `p:${periodParam ?? ''}_f:${from ?? ''}_t:${to ?? ''}_m:${[...memberIdList].sort().join(',')}`
-      : (year ?? 'all')
+      : `fy:${year ?? 'all'}`
 
     const cached = await getCachedStats(cacheKey)
     if (cached) {

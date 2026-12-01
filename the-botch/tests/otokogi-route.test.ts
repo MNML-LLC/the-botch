@@ -97,6 +97,28 @@ describe('GET /api/otokogi', () => {
     )
   })
 
+  test('year が非数値 → 400 (共通ヘルパー, Issue #426)', async () => {
+    const res = await GET(
+      createRequest('/api/otokogi', { searchParams: { year: 'abc' } }),
+    )
+    const { status, data } = await parseResponse<{ error: string }>(res)
+    expect(status).toBe(400)
+    expect(data.error).toContain('year')
+    expect(mockedFindMany).not.toHaveBeenCalled()
+  })
+
+  test('year が範囲外 (1800 / 99999) → 400 (共通ヘルパー, Issue #426)', async () => {
+    const res1 = await GET(
+      createRequest('/api/otokogi', { searchParams: { year: '1800' } }),
+    )
+    expect((await parseResponse(res1)).status).toBe(400)
+    const res2 = await GET(
+      createRequest('/api/otokogi', { searchParams: { year: '99999' } }),
+    )
+    expect((await parseResponse(res2)).status).toBe(400)
+    expect(mockedFindMany).not.toHaveBeenCalled()
+  })
+
   test('year=2026 と period=current-fy は "今" が FY2026 内なら同一範囲になる (Issue #426 受け入れ条件)', async () => {
     // JST 2027/1/15 は FY2026 (2026/11〜2027/10) の真ん中
     const JST = 9 * 3600 * 1000

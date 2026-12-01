@@ -7,6 +7,7 @@ import {
   getFiscalYearFromDate,
   parsePeriodFromSearchParams,
 } from '@/lib/date-utils'
+import { validateYearSearchParam } from '@/lib/api-validation'
 
 // GET /api/warikan/member-summary
 // クエリパラメータ:
@@ -23,21 +24,10 @@ import {
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url)
-    const yearParam = searchParams.get('year')
 
-    // year= が渡ってきたら数値妥当性だけ先に確認 (parsePeriodFromSearchParams は silently 無視するため)。
-    // parsePeriodFromSearchParams は Number(yearParam) を使うので、同じ semantics で検証する
-    // ("2026x" は parseInt だと 2026 として通ってしまうが Number では NaN になるため、
-    //  Number で揃える)。
-    if (yearParam !== null && !searchParams.get('period') && !searchParams.get('from') && !searchParams.get('to')) {
-      const parsed = Number(yearParam)
-      if (!Number.isFinite(parsed) || parsed < 1970 || parsed > 9999) {
-        return NextResponse.json(
-          { error: 'year の指定が不正です' },
-          { status: 400 }
-        )
-      }
-    }
+    // Issue #426: year= の妥当性を共通ヘルパーで検証 (非数値 / 範囲外は 400)
+    const yearError = validateYearSearchParam(searchParams)
+    if (yearError) return yearError
 
     const { from, to } = parsePeriodFromSearchParams(searchParams)
     // Issue #426: displayDate (nullなら createdAt) で範囲判定

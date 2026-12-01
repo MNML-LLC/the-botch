@@ -3,7 +3,11 @@ import { prisma } from '@/lib/prisma'
 import { handleApiError } from '@/lib/api-utils'
 import { invalidateStatsCache } from '@/lib/stats-cache'
 import { MEMBER_SELECT } from '@/lib/prisma-selects'
-import { readJsonBody, validationErrorResponse } from '@/lib/api-validation'
+import {
+  readJsonBody,
+  validationErrorResponse,
+  validateYearSearchParam,
+} from '@/lib/api-validation'
 import { createOtokogiSchema } from '@/lib/schemas/otokogi'
 import { parsePeriodFromSearchParams } from '@/lib/date-utils'
 
@@ -15,6 +19,10 @@ export async function GET(request: NextRequest) {
     const payerId = searchParams.get('payer')
     const cursor = searchParams.get('cursor')
     const take = 20
+
+    // Issue #426: year= の妥当性を共通ヘルパーで検証 (非数値 / 範囲外は 400)
+    const yearError = validateYearSearchParam(searchParams)
+    if (yearError) return yearError
 
     const where: Record<string, unknown> = {}
 

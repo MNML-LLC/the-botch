@@ -33,6 +33,7 @@ vi.mock('@/lib/stats-cache', () => ({
 }))
 
 import { prisma } from '@/lib/prisma'
+import { getCachedStats, setCachedStats } from '@/lib/stats-cache'
 import { GET } from '@/app/api/otokogi/stats/route'
 
 type MockFn = ReturnType<typeof vi.fn>
@@ -43,6 +44,8 @@ const mockFindFirst = prisma.otokogiEvent.findFirst as unknown as MockFn
 const mockEventFindMany = prisma.otokogiEvent.findMany as unknown as MockFn
 const mockMemberFindMany = prisma.member.findMany as unknown as MockFn
 const mockQueryRaw = prisma.$queryRaw as unknown as MockFn
+const mockGetCachedStats = getCachedStats as unknown as MockFn
+const mockSetCachedStats = setCachedStats as unknown as MockFn
 
 let consoleErrorSpy: ReturnType<typeof vi.spyOn>
 
@@ -227,6 +230,22 @@ describe('GET /api/otokogi/stats — year= / period= が共通関数 (parsePerio
     )
     expect((await parseResponse(res2)).status).toBe(400)
     expect(mockAggregate).not.toHaveBeenCalled()
+  })
+
+  test('cache キーは `fy:` 接頭辞付き (Issue #426: 旧 "暦年" semantics の残留キャッシュと分離)', async () => {
+    setupHappyPath({ totalCount: 0, totalAmount: 0, categoryEvents: [] })
+
+    // year=2026 → `fy:2026`
+    await GET(createRequest('/api/otokogi/stats', { searchParams: { year: '2026' } }))
+    expect(mockGetCachedStats).toHaveBeenCalledWith('fy:2026')
+    expect(mockSetCachedStats).toHaveBeenCalledWith('fy:2026', expect.any(Object))
+
+    // クエリなし → `fy:all`
+    mockGetCachedStats.mockClear()
+    mockSetCachedStats.mockClear()
+    await GET(createRequest('/api/otokogi/stats'))
+    expect(mockGetCachedStats).toHaveBeenCalledWith('fy:all')
+    expect(mockSetCachedStats).toHaveBeenCalledWith('fy:all', expect.any(Object))
   })
 })
 
