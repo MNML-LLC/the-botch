@@ -4,15 +4,26 @@ const WEEKDAYS_JA = ['日', '月', '火', '水', '木', '金', '土'] as const
 
 /**
  * イベント名から日付をパース（例: "20260207_テニス" → "2026-02-07"）
- * 先頭8桁が YYYYMMDD パターンの場合のみ抽出
+ * 先頭8桁が YYYYMMDD パターンかつカレンダー上存在する日付の場合のみ抽出。
+ * 20260230 のような不正日付は null を返す (Issue #426: migration と挙動を揃える)。
  */
 export function parseEventDate(eventName: string): string | null {
   const match = eventName.match(/^(\d{4})(\d{2})(\d{2})/)
-  if (match) {
-    const [, y, m, d] = match
-    return `${y}-${m}-${d}`
+  if (!match) return null
+  const [, y, m, d] = match
+  const year = Number(y)
+  const month = Number(m)
+  const day = Number(d)
+  // UTC で組み立ててラウンドトリップし、オーバーフロー (例: 2/30 → 3/2) を弾く
+  const built = new Date(Date.UTC(year, month - 1, day))
+  if (
+    built.getUTCFullYear() !== year ||
+    built.getUTCMonth() !== month - 1 ||
+    built.getUTCDate() !== day
+  ) {
+    return null
   }
-  return null
+  return `${y}-${m}-${d}`
 }
 
 function toDate(input: Date | string): Date {

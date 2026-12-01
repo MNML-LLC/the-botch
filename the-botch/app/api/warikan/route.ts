@@ -35,7 +35,20 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status')
     const cursor = searchParams.get('cursor')
+    const yearParam = searchParams.get('year')
     const take = 20
+
+    // year= は非数値だと parsePeriodFromSearchParams が silently 無視するため、
+    // ここで明示的に 400 にして member-summary と挙動を揃える (Issue #426)。
+    if (yearParam !== null && !searchParams.get('period') && !searchParams.get('from') && !searchParams.get('to')) {
+      const parsedYear = Number.parseInt(yearParam, 10)
+      if (!Number.isFinite(parsedYear) || parsedYear < 1970 || parsedYear > 9999) {
+        return NextResponse.json(
+          { error: 'year の指定が不正です' },
+          { status: 400 },
+        )
+      }
+    }
 
     const where: Prisma.WarikanEventWhereInput = {}
 

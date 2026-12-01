@@ -158,6 +158,29 @@ describe('GET /api/warikan', () => {
     expect(callArgs.where.OR[1].createdAt.gte).toEqual(expectedFrom)
   })
 
+  test('year が非数値 → 400 (member-summary と挙動を揃える, Issue #426)', async () => {
+    const res = await GET(
+      createRequest('/api/warikan', { searchParams: { year: 'abc' } }),
+    )
+    const { status, data } = await parseResponse<{ error: string }>(res)
+    expect(status).toBe(400)
+    expect(data.error).toContain('year')
+    expect(mockedFindMany).not.toHaveBeenCalled()
+  })
+
+  test('year が範囲外 (1969 以下 / 10000 以上) → 400', async () => {
+    const res1 = await GET(
+      createRequest('/api/warikan', { searchParams: { year: '1800' } }),
+    )
+    expect((await parseResponse(res1)).status).toBe(400)
+
+    const res2 = await GET(
+      createRequest('/api/warikan', { searchParams: { year: '99999' } }),
+    )
+    expect((await parseResponse(res2)).status).toBe(400)
+    expect(mockedFindMany).not.toHaveBeenCalled()
+  })
+
   test('period=current-fy → displayDate OR (displayDate:null AND createdAt) の OR フィルタになる (Issue #426)', async () => {
     mockedFindMany.mockResolvedValue([])
     await GET(createRequest('/api/warikan', { searchParams: { period: 'current-fy' } }))

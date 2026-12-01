@@ -97,6 +97,39 @@ describe('GET /api/otokogi', () => {
     )
   })
 
+  test('year=2026 と period=current-fy は "今" が FY2026 内なら同一範囲になる (Issue #426 受け入れ条件)', async () => {
+    // JST 2027/1/15 は FY2026 (2026/11〜2027/10) の真ん中
+    const JST = 9 * 3600 * 1000
+    const nowInFy26 = new Date(Date.UTC(2027, 0, 15) - JST)
+    vi.useFakeTimers()
+    vi.setSystemTime(nowInFy26)
+    try {
+      mockedFindMany.mockResolvedValue([])
+      await GET(createRequest('/api/otokogi', { searchParams: { year: '2026' } }))
+      await GET(
+        createRequest('/api/otokogi', { searchParams: { period: 'current-fy' } }),
+      )
+
+      const yearArgs = mockedFindMany.mock.calls[0][0] as {
+        where: { eventDate: { gte: Date; lte: Date } }
+      }
+      const periodArgs = mockedFindMany.mock.calls[1][0] as {
+        where: { eventDate: { gte: Date; lte: Date } }
+      }
+      expect(yearArgs.where.eventDate.gte).toEqual(periodArgs.where.eventDate.gte)
+      expect(yearArgs.where.eventDate.lte).toEqual(periodArgs.where.eventDate.lte)
+      // いずれも FY2026 (2026/11/1 00:00 JST 〜 2027/10/31 23:59:59.999 JST)
+      expect(yearArgs.where.eventDate.gte).toEqual(
+        new Date(Date.UTC(2026, 10, 1) - JST),
+      )
+      expect(yearArgs.where.eventDate.lte).toEqual(
+        new Date(Date.UTC(2027, 9, 31, 23, 59, 59, 999) - JST),
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   test('payer フィルタ → where.payerId に反映される', async () => {
     mockedFindMany.mockResolvedValue([])
     await GET(

@@ -119,6 +119,19 @@ describe('parseEventDate (既存)', () => {
   test('マッチしない場合は null', () => {
     expect(parseEventDate('テニス')).toBeNull()
   })
+  // Issue #426: 不正日付は migration (DO block) と挙動を揃えて null
+  test('不正日付 2月30日 → null (Issue #426)', () => {
+    expect(parseEventDate('20260230_テニス')).toBeNull()
+  })
+  test('不正日付 4月31日 → null (Issue #426)', () => {
+    expect(parseEventDate('20260431_花見')).toBeNull()
+  })
+  test('閏年でない年の 2月29日 → null (Issue #426)', () => {
+    expect(parseEventDate('20250229_test')).toBeNull()
+  })
+  test('閏年の 2月29日 → OK', () => {
+    expect(parseEventDate('20240229_test')).toBe('2024-02-29')
+  })
 })
 
 describe('getFiscalYearRange (JST ベース, Issue #426)', () => {
@@ -373,5 +386,17 @@ describe('computeDisplayDate (既存)', () => {
   })
   test('どれもなければ null', () => {
     expect(computeDisplayDate('テニス', null, null)).toBeNull()
+  })
+  // Issue #426: eventName の先頭 8 桁が不正日付なら paymentDeadline → detailDeadline にフォールバック
+  test('不正日付 20260230 → paymentDeadline にフォールバック (Issue #426)', () => {
+    const r = computeDisplayDate('20260230_テニス', '2026-03-01', '2026-02-01')
+    expect(r?.toISOString().slice(0, 10)).toBe('2026-03-01')
+  })
+  test('不正日付 + paymentDeadline なし → detailDeadline にフォールバック', () => {
+    const r = computeDisplayDate('20260230_テニス', null, '2026-02-01')
+    expect(r?.toISOString().slice(0, 10)).toBe('2026-02-01')
+  })
+  test('不正日付 + 両方なし → null', () => {
+    expect(computeDisplayDate('20260230_テニス', null, null)).toBeNull()
   })
 })
