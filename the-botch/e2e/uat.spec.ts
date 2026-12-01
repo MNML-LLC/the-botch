@@ -150,13 +150,14 @@ test.describe('1. 画面表示・遷移', () => {
 
     // ランキングタブに切り替え (Issue #406: 横棒グラフ (6人) + 相対スケール で視覚化)
     await page.getByRole('button', { name: 'ランキング' }).click()
-    await expect(page.getByText('期間内総額:')).toBeVisible()
+    await expect(page.getByText('漢気ランキング')).toBeVisible()
 
     // 統計タブに切り替え → /otokogi?tab=stats に遷移、統計コンテンツが描画
+    // Issue #415 の統計タブ 7 層化で KPI ラベルは 期間総額 / 男気発動 / CLUTCH 発動 に改名
     await page.getByRole('button', { name: '統計' }).click()
     await page.waitForURL(/\/otokogi\?tab=stats/)
-    await expect(page.getByText('総回数')).toBeVisible({ timeout: 10000 })
-    await expect(page.getByText('累計金額').first()).toBeVisible({ timeout: 10000 })
+    await expect(page.getByText('期間総額', { exact: true })).toBeVisible({ timeout: 10000 })
+    await expect(page.getByText('男気発動', { exact: true })).toBeVisible({ timeout: 10000 })
   })
 
   test('メンバー一覧ページが正常表示される', async ({ page }) => {
@@ -489,7 +490,7 @@ test.describe('4. 男気記録フロー', () => {
   test('男気統計に反映される', async ({ page }) => {
     // 統計ページに直接アクセス（/otokogi/stats は /otokogi?tab=stats に redirect）
     await page.goto('/otokogi/stats')
-    await expect(page.getByText('総回数')).toBeVisible({ timeout: 10000 })
+    await expect(page.getByText('期間総額', { exact: true })).toBeVisible({ timeout: 10000 })
     await expect(page.getByText(/月別.*推移/).first()).toBeVisible({ timeout: 10000 })
     await expect(page.getByText('漢気ランキング')).toBeVisible({ timeout: 10000 })
   })
@@ -683,7 +684,7 @@ test.describe('7. フィルター機能', () => {
     // 統計ページに直接アクセス（/otokogi/stats は /otokogi?tab=stats に redirect）
     await page.goto('/otokogi/stats')
     // 統計コンテンツ描画完了を待つ（isVisible ガードで skip されないよう）
-    await expect(page.getByText('総回数')).toBeVisible({ timeout: 10000 })
+    await expect(page.getByText('期間総額', { exact: true })).toBeVisible({ timeout: 10000 })
 
     // 統計専用の年度フィルター
     const yearSelect = page.locator('button[role="combobox"]')
@@ -693,7 +694,7 @@ test.describe('7. フィルター機能', () => {
       if (await yearOption.isVisible()) {
         await yearOption.click()
         // 統計コンテンツが更新される
-        await expect(page.getByText('総回数')).toBeVisible()
+        await expect(page.getByText('期間総額', { exact: true })).toBeVisible()
       }
     }
   })
