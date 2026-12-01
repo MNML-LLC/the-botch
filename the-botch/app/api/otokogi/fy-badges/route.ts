@@ -8,7 +8,7 @@ import {
 } from '@/lib/otokogi-fy-badges'
 
 // GET /api/otokogi/fy-badges
-// 全 OtokogiEvent を走査し、会計年度 (11月開始、終わる年で命名) ごとに独立計算したバッジを返す。
+// 全 OtokogiEvent を走査し、年度 (11月開始、終わる年で命名) ごとに独立計算したバッジを返す。
 // クエリパラメータなし (全年度を返す)。
 // Issue #432: shortLabel は「N年度」(終わる年) 形式。fy は内部開始年。
 export async function GET() {
@@ -62,8 +62,8 @@ export async function GET() {
     return response
   } catch (error) {
     return handleApiError(error, {
-      logLabel: 'FY バッジ取得エラー',
-      fallbackMessage: 'FY バッジの取得に失敗しました',
+      logLabel: '年度バッジ取得エラー',
+      fallbackMessage: '年度バッジの取得に失敗しました',
     })
   }
 }

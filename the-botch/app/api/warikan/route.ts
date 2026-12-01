@@ -51,7 +51,7 @@ export async function GET(request: NextRequest) {
       where.status = status as WarikanStatus
     }
 
-    // period / from / to / year (いずれも FY ベース / JST) を displayDate 基準で判定
+    // period / from / to / year (いずれも年度ベース / JST) を displayDate 基準で判定
     const { from, to } = parsePeriodFromSearchParams(searchParams)
     const dateFilter = buildEventDateFilter(from, to)
     if (dateFilter) {

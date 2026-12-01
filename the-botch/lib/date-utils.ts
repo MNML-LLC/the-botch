@@ -99,10 +99,10 @@ export interface PeriodState {
 const JST_OFFSET_MS = 9 * 60 * 60 * 1000
 
 /**
- * 指定日が JST でどの会計年度 (開始年) に属するかを返す
- * 境界: 10/31 JST は前年 FY、11/1 00:00 JST は当年 FY
+ * 指定日が JST でどの年度 (開始年) に属するかを返す
+ * 境界: 10/31 JST は前の年度、11/1 00:00 JST は当年の年度
  *
- * 注: 「開始年」(= FY 内部表現。2026/11〜2027/10 は 2026) を返す。
+ * 注: 「開始年」(= 年度の内部表現。2026/11〜2027/10 は 2026) を返す。
  * 画面表示用の「終わる年」(2027) が欲しい場合は {@link getFiscalYearName} を使う。
  */
 export function getFiscalYearFromDate(date: Date | string): number {

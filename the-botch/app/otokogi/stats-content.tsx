@@ -1236,7 +1236,7 @@ export function StatsContent({ period }: { period: PeriodState }) {
         {/* Layer 5: 記録 */}
         <RecordsSection stats={stats} memberSummary={memberSummary} />
 
-        {/* 既存: ランキング / 収支表 / 期間内累積 / 称号 / FY バッジ / Top3 直近 */}
+        {/* 既存: ランキング / 収支表 / 期間内累積 / 称号 / 年度バッジ / Top3 直近 */}
         <RankingSection data={stats?.otokogiByMember} />
         <MemberBalanceSection
           from={from}

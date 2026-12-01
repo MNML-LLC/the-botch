@@ -1,4 +1,4 @@
-// 会計年度 (年度) ベースの男気バッジ計算 (Issue #393 / Issue #432)
+// 年度ベースの男気バッジ計算 (Issue #393 / Issue #432)
 //
 // 既存の lib/otokogi-badges.ts は "期間フィルタ (current-fy / last-fy / custom)" に
 // 応じて単一期間のバッジを返す設計だったが、本モジュールは "全データを走査して年度
@@ -27,7 +27,7 @@ import {
 
 export const FY_BADGE_STREAK_MIN = 5
 
-// FY バッジでの優先度
+// 年度バッジでの優先度
 export const FY_BADGE_PRIORITY: BadgeKind[] = [
   'mvp',
   'shadow-otokogi-king',
@@ -80,10 +80,10 @@ function toDate(v: Date | string): Date {
 }
 
 /**
- * 全男気イベントを走査して FY ごとの集計 + バッジを計算する。
+ * 全男気イベントを走査して年度ごとの集計 + バッジを計算する。
  *
- * - FY は event が 1 件以上存在する年度のみを返す
- * - 新しい FY (大きい fy 値) から順にソートされた配列を返す (タイムライン表示用)
+ * - event が 1 件以上存在する年度のみを返す
+ * - 新しい年度 (大きい fy 値) から順にソートされた配列を返す (タイムライン表示用)
  */
 export function computeFyBadges(
   events: FyBadgeOtokogiEvent[],
@@ -137,7 +137,7 @@ export function computeFyBadges(
       }
     }
 
-    // --- Streak 計算 (FY 内イベントのみを時系列で走査) ---
+    // --- Streak 計算 (年度内イベントのみを時系列で走査) ---
     const streakByMember = new Map<string, number>()
     for (const member of members) {
       let maxStreak = 0

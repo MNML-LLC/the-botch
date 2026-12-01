@@ -95,7 +95,7 @@ export default function MemberProfilePage() {
   const { stats } = member;
   const badges = memberBadges ?? [];
 
-  // Issue #393: FY ごとの称号履歴を、このメンバーが参加した / 支払った FY に絞って表示
+  // Issue #393: 年度ごとの称号履歴を、このメンバーが参加した / 支払った年度に絞って表示
   const memberFyRows = (fyBadgesData?.fiscalYears ?? [])
     .map((fy) => {
       const agg = fy.aggregates.find((a) => a.memberId === id);
