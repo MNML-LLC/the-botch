@@ -116,22 +116,40 @@ export interface PeriodState {
   to?: string
 }
 
+const JST_OFFSET_MS = 9 * 60 * 60 * 1000
+
+/**
+ * 指定日が JST でどの会計年度 (開始年) に属するかを返す
+ * 境界: 10/31 JST は前年 FY、11/1 00:00 JST は当年 FY
+ */
+export function getFiscalYearFromDate(date: Date | string): number {
+  const d = toDate(date)
+  // JST の年月を取るために UTC+9 シフトして UTC コンポーネントを読む
+  const jst = new Date(d.getTime() + JST_OFFSET_MS)
+  const month = jst.getUTCMonth() + 1
+  const year = jst.getUTCFullYear()
+  return month >= 11 ? year : year - 1
+}
+
 /**
  * 指定日が属する会計年度の範囲を offset 分ずらして返す
  * offset=0 → 今期、offset=-1 → 前期、offset=1 → 次期
- * 会計年度: 11月1日 00:00 〜 翌年10月31日 23:59:59.999
+ * 会計年度: 11月1日 00:00 JST 〜 翌年10月31日 23:59:59.999 JST
+ *
+ * 境界は JST 基準 (Vercel UTC 等でも同じ結果になる)。11/1 00:00 JST の記録は今期に入る。
  */
 export function getFiscalYearRange(
   ref: Date | string = new Date(),
   offset: number = 0,
 ): { from: Date; to: Date; label: string; fy: number } {
-  const d = toDate(ref)
-  const month = d.getMonth() + 1
-  const year = d.getFullYear()
-  const baseFy = month >= 11 ? year : year - 1
+  const baseFy = getFiscalYearFromDate(ref)
   const fy = baseFy + offset
-  const from = new Date(fy, 10, 1, 0, 0, 0, 0) // 11月1日
-  const to = new Date(fy + 1, 9, 31, 23, 59, 59, 999) // 翌年10月31日
+  // JST 11/1 00:00 = UTC (fy, 10, 1) - 9h
+  const from = new Date(Date.UTC(fy, 10, 1, 0, 0, 0, 0) - JST_OFFSET_MS)
+  // JST 翌年 10/31 23:59:59.999 = UTC (fy+1, 9, 31, 23, 59, 59, 999) - 9h
+  const to = new Date(
+    Date.UTC(fy + 1, 9, 31, 23, 59, 59, 999) - JST_OFFSET_MS,
+  )
   // CEO 判断: 「FY26」よりも「2026年度」の方がピンと来る (Issue #382)
   const label = `${fy}年度 (11月開始)`
   return { from, to, label, fy }
@@ -237,12 +255,13 @@ export function parsePeriodFromSearchParams(
   if (yearParam) {
     const n = Number(yearParam)
     if (Number.isFinite(n)) {
-      // 既存の year=YYYY は会計年度（前年11月〜当年10月）として扱う。
-      // 旧実装と同じ ISO 日付文字列ベースの Date を返して後方互換を維持する。
-      return {
-        from: new Date(`${n - 1}-11-01`),
-        to: new Date(`${n}-10-31`),
-      }
+      // year=YYYY は会計年度 (開始年で命名: FY2026 = 2026/11〜2027/10) として扱う。
+      // Issue #426: 旧実装は「前年11月〜当年10月」で 1 年ずれていた。
+      // 境界は JST 基準 (getFiscalYearRange が JST の UTC 表現を返す)。
+      // 任意の「その FY に属する日」を基準日として渡す (JST 11/15 を使う)。
+      const ref = new Date(Date.UTC(n, 10, 15) - JST_OFFSET_MS)
+      const r = getFiscalYearRange(ref, 0)
+      return { from: r.from, to: r.to }
     }
   }
   return { from: null, to: null }

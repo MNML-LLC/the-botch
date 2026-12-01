@@ -1,43 +1,53 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { handleApiError } from '@/lib/api-utils'
-import { WarikanStatus } from '@/lib/generated/prisma/client'
+import { Prisma, WarikanStatus } from '@/lib/generated/prisma/client'
 import { computeDisplayDate, parsePeriodFromSearchParams } from '@/lib/date-utils'
 import { MEMBER_SELECT } from '@/lib/prisma-selects'
 import { readJsonBody, validationErrorResponse } from '@/lib/api-validation'
 import { createWarikanSchema } from '@/lib/schemas/warikan'
 
+/**
+ * Issue #426: 期間フィルタはイベント日 (displayDate) 基準で判定する。
+ * displayDate が null の行だけ createdAt にフォールバックする (OR 条件)。
+ */
+function buildEventDateFilter(
+  from: Date | null,
+  to: Date | null,
+): Prisma.WarikanEventWhereInput | null {
+  if (!from && !to) return null
+  const range = {
+    ...(from ? { gte: from } : {}),
+    ...(to ? { lte: to } : {}),
+  }
+  return {
+    OR: [
+      { displayDate: range },
+      { displayDate: null, createdAt: range },
+    ],
+  }
+}
+
 // GET /api/warikan — 割り勘イベント一覧
-// クエリ: status / period / from / to / year (backward compat, calendar year) / cursor
+// クエリ: status / period / from / to / year (backward compat, fiscal year) / cursor
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status')
-    const yearLegacy = searchParams.get('year')
-    const periodParam = searchParams.get('period')
     const cursor = searchParams.get('cursor')
     const take = 20
 
-    const where: Record<string, unknown> = {}
+    const where: Prisma.WarikanEventWhereInput = {}
 
     if (status && Object.values(WarikanStatus).includes(status as WarikanStatus)) {
       where.status = status as WarikanStatus
     }
 
-    // period / from / to を優先。year だけならカレンダー年の後方互換を維持
-    if (periodParam || searchParams.get('from') || searchParams.get('to')) {
-      const { from, to } = parsePeriodFromSearchParams(searchParams)
-      if (from || to) {
-        where.createdAt = {
-          ...(from ? { gte: from } : {}),
-          ...(to ? { lte: to } : {}),
-        }
-      }
-    } else if (yearLegacy) {
-      // 既存契約: year=YYYY はカレンダー年範囲
-      const startDate = new Date(`${yearLegacy}-01-01`)
-      const endDate = new Date(`${Number(yearLegacy) + 1}-01-01`)
-      where.createdAt = { gte: startDate, lt: endDate }
+    // period / from / to / year (いずれも FY ベース / JST) を displayDate 基準で判定
+    const { from, to } = parsePeriodFromSearchParams(searchParams)
+    const dateFilter = buildEventDateFilter(from, to)
+    if (dateFilter) {
+      Object.assign(where, dateFilter)
     }
 
     const events = await prisma.warikanEvent.findMany({
@@ -51,7 +61,13 @@ export async function GET(request: NextRequest) {
           select: { expenses: true, settlements: true },
         },
       },
-      orderBy: { createdAt: 'desc' },
+      // Issue #426: イベント日 (displayDate) 基準で降順。null は最後に回し、
+      // 同日は createdAt 降順で安定させる (cursor ページネーションのため id も入れる)。
+      orderBy: [
+        { displayDate: { sort: 'desc', nulls: 'last' } },
+        { createdAt: 'desc' },
+        { id: 'desc' },
+      ],
       take: take + 1, // 次ページ有無の判定用に1件多く取得
       ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}),
     })

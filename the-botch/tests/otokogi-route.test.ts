@@ -80,15 +80,21 @@ describe('GET /api/otokogi', () => {
     )
   })
 
-  test('year フィルタ → where.eventDate に指定年度（前年11月〜当年10月）の範囲が設定される', async () => {
+  test('year=YYYY → eventDate に FY (開始年, JST) の範囲が設定される (Issue #426)', async () => {
     mockedFindMany.mockResolvedValue([])
     await GET(createRequest('/api/otokogi', { searchParams: { year: '2026' } }))
 
     const callArgs = mockedFindMany.mock.calls[0][0] as {
       where: { eventDate: { gte: Date; lte: Date } }
     }
-    expect(callArgs.where.eventDate.gte).toEqual(new Date('2025-11-01'))
-    expect(callArgs.where.eventDate.lte).toEqual(new Date('2026-10-31'))
+    // FY2026 = 2026/11/1 00:00 JST 〜 2027/10/31 23:59:59.999 JST
+    const JST = 9 * 3600 * 1000
+    expect(callArgs.where.eventDate.gte).toEqual(
+      new Date(Date.UTC(2026, 10, 1) - JST),
+    )
+    expect(callArgs.where.eventDate.lte).toEqual(
+      new Date(Date.UTC(2027, 9, 31, 23, 59, 59, 999) - JST),
+    )
   })
 
   test('payer フィルタ → where.payerId に反映される', async () => {
@@ -121,8 +127,14 @@ describe('GET /api/otokogi', () => {
       where: { payerId: string; eventDate: { gte: Date; lte: Date } }
     }
     expect(callArgs.where.payerId).toBe('00000000-0000-0000-0000-000000000010')
-    expect(callArgs.where.eventDate.gte).toEqual(new Date('2024-11-01'))
-    expect(callArgs.where.eventDate.lte).toEqual(new Date('2025-10-31'))
+    // FY2025 = 2025/11/1 00:00 JST 〜 2026/10/31 23:59:59.999 JST (Issue #426)
+    const JST = 9 * 3600 * 1000
+    expect(callArgs.where.eventDate.gte).toEqual(
+      new Date(Date.UTC(2025, 10, 1) - JST),
+    )
+    expect(callArgs.where.eventDate.lte).toEqual(
+      new Date(Date.UTC(2026, 9, 31, 23, 59, 59, 999) - JST),
+    )
   })
 
   test('cursor 指定 → skip:1 と cursor:{id} が設定される', async () => {

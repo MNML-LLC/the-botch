@@ -1,38 +1,32 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { handleApiError } from '@/lib/api-utils'
+import { Prisma } from '@/lib/generated/prisma/client'
 import { MEMBER_SELECT } from '@/lib/prisma-selects'
-import { parsePeriodFromSearchParams } from '@/lib/date-utils'
+import {
+  getFiscalYearFromDate,
+  parsePeriodFromSearchParams,
+} from '@/lib/date-utils'
 
 // GET /api/warikan/member-summary
 // クエリパラメータ:
 //   period=current-fy|last-fy|current-month|all|custom — 期間プリセット（優先）
 //   from / to                                           — カスタム範囲
-//   year=YYYY                                           — 後方互換（カレンダー年）
+//   year=YYYY                                           — 後方互換（年度 FY: year=2026 → 2026/11〜2027/10, JST）
 //
 // 全 CLOSED イベントの精算結果（WarikanSettlement）を集計し、
 // メンバー間の純収支（ネット化した送金指示）を返す。
+//
+// Issue #426: 期間判定はイベント日 (displayDate) 基準。
+//   displayDate が null の行は createdAt にフォールバックする (OR 条件)。
+//   availableYears も displayDate 基準の会計年度 (開始年, JST) を返す。
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url)
     const yearParam = searchParams.get('year')
-    const periodParam = searchParams.get('period')
-    const fromParam = searchParams.get('from')
-    const toParam = searchParams.get('to')
 
-    let dateFilter: { createdAt?: { gte?: Date; lte?: Date; lt?: Date } } = {}
-
-    if (periodParam || fromParam || toParam) {
-      const { from, to } = parsePeriodFromSearchParams(searchParams)
-      if (from || to) {
-        dateFilter = {
-          createdAt: {
-            ...(from ? { gte: from } : {}),
-            ...(to ? { lte: to } : {}),
-          },
-        }
-      }
-    } else if (yearParam) {
+    // year= が渡ってきたら数値妥当性だけ先に確認 (parsePeriodFromSearchParams は silently 無視するため)。
+    if (yearParam !== null && !searchParams.get('period') && !searchParams.get('from') && !searchParams.get('to')) {
       const parsed = Number.parseInt(yearParam, 10)
       if (!Number.isFinite(parsed) || parsed < 1970 || parsed > 9999) {
         return NextResponse.json(
@@ -40,13 +34,24 @@ export async function GET(request: NextRequest) {
           { status: 400 }
         )
       }
-      dateFilter = {
-        createdAt: {
-          gte: new Date(`${parsed}-01-01T00:00:00.000Z`),
-          lt: new Date(`${parsed + 1}-01-01T00:00:00.000Z`),
-        },
+    }
+
+    const { from, to } = parsePeriodFromSearchParams(searchParams)
+    // Issue #426: displayDate (nullなら createdAt) で範囲判定
+    const buildDateFilter = (): Prisma.WarikanEventWhereInput => {
+      if (!from && !to) return {}
+      const range = {
+        ...(from ? { gte: from } : {}),
+        ...(to ? { lte: to } : {}),
+      }
+      return {
+        OR: [
+          { displayDate: range },
+          { displayDate: null, createdAt: range },
+        ],
       }
     }
+    const dateFilter = buildDateFilter()
 
     // 集計対象イベント（CLOSED のみ）
     const [aggregated, closedEventIds, availableYearsRows] = await Promise.all([
@@ -64,10 +69,10 @@ export async function GET(request: NextRequest) {
         where: { status: 'CLOSED', ...dateFilter },
         select: { id: true },
       }),
-      // 年フィルタ用の選択肢（CLOSED イベントが存在する年の一覧）
+      // availableYears 用（CLOSED イベントの displayDate / createdAt）
       prisma.warikanEvent.findMany({
         where: { status: 'CLOSED' },
-        select: { createdAt: true },
+        select: { displayDate: true, createdAt: true },
       }),
     ])
 
@@ -116,8 +121,13 @@ export async function GET(request: NextRequest) {
     balances.sort((a, b) => b.amount - a.amount)
 
     const totalAmount = balances.reduce((sum, b) => sum + b.amount, 0)
+    // Issue #426: availableYears は displayDate (nullなら createdAt) 基準の会計年度 (開始年, JST)
     const availableYears = Array.from(
-      new Set(availableYearsRows.map((r) => r.createdAt.getUTCFullYear()))
+      new Set(
+        availableYearsRows.map((r) =>
+          getFiscalYearFromDate(r.displayDate ?? r.createdAt),
+        ),
+      ),
     ).sort((a, b) => b - a)
 
     return NextResponse.json({

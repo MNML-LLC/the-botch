@@ -60,11 +60,16 @@ describe('GET /api/warikan', () => {
     expect(data.data).toHaveLength(2)
     expect(data.nextCursor).toBeNull()
     expect(mockedFindMany).toHaveBeenCalledTimes(1)
+    // Issue #426: 並び順は displayDate desc nulls last → createdAt desc → id desc
     expect(mockedFindMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {},
         take: 21, // 次ページ判定用に take+1
-        orderBy: { createdAt: 'desc' },
+        orderBy: [
+          { displayDate: { sort: 'desc', nulls: 'last' } },
+          { createdAt: 'desc' },
+          { id: 'desc' },
+        ],
       })
     )
   })
@@ -103,29 +108,74 @@ describe('GET /api/warikan', () => {
     expect(mockedFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: {} }))
   })
 
-  test('year フィルタ → where.createdAt に指定年の範囲が設定される', async () => {
+  test('year フィルタ → where.OR に FY (JST) 範囲が displayDate / createdAt フォールバックで設定される (Issue #426)', async () => {
     mockedFindMany.mockResolvedValue([])
     await GET(createRequest('/api/warikan', { searchParams: { year: '2026' } }))
 
     const callArgs = mockedFindMany.mock.calls[0][0] as {
-      where: { createdAt: { gte: Date; lt: Date } }
+      where: {
+        OR: [
+          { displayDate: { gte: Date; lte: Date } },
+          { displayDate: null; createdAt: { gte: Date; lte: Date } },
+        ]
+      }
     }
-    expect(callArgs.where.createdAt.gte).toEqual(new Date('2026-01-01'))
-    expect(callArgs.where.createdAt.lt).toEqual(new Date('2027-01-01'))
+    // FY2026 = 2026/11/1 00:00 JST 〜 2027/10/31 23:59:59.999 JST
+    const expectedFrom = new Date(Date.UTC(2026, 10, 1) - 9 * 3600 * 1000)
+    const expectedTo = new Date(
+      Date.UTC(2027, 9, 31, 23, 59, 59, 999) - 9 * 3600 * 1000,
+    )
+    expect(callArgs.where.OR[0].displayDate.gte).toEqual(expectedFrom)
+    expect(callArgs.where.OR[0].displayDate.lte).toEqual(expectedTo)
+    expect(callArgs.where.OR[1].displayDate).toBeNull()
+    expect(callArgs.where.OR[1].createdAt.gte).toEqual(expectedFrom)
+    expect(callArgs.where.OR[1].createdAt.lte).toEqual(expectedTo)
   })
 
-  test('status + year 併用 → 両方が where に反映される', async () => {
+  test('status + year 併用 → status と FY フィルタが両方 where に反映される', async () => {
     mockedFindMany.mockResolvedValue([])
     await GET(
       createRequest('/api/warikan', { searchParams: { status: 'CLOSED', year: '2025' } })
     )
 
     const callArgs = mockedFindMany.mock.calls[0][0] as {
-      where: { status: string; createdAt: { gte: Date; lt: Date } }
+      where: {
+        status: string
+        OR: [
+          { displayDate: { gte: Date; lte: Date } },
+          { displayDate: null; createdAt: { gte: Date; lte: Date } },
+        ]
+      }
     }
     expect(callArgs.where.status).toBe('CLOSED')
-    expect(callArgs.where.createdAt.gte).toEqual(new Date('2025-01-01'))
-    expect(callArgs.where.createdAt.lt).toEqual(new Date('2026-01-01'))
+    // FY2025 = 2025/11/1 00:00 JST 〜 2026/10/31 23:59:59.999 JST
+    const expectedFrom = new Date(Date.UTC(2025, 10, 1) - 9 * 3600 * 1000)
+    const expectedTo = new Date(
+      Date.UTC(2026, 9, 31, 23, 59, 59, 999) - 9 * 3600 * 1000,
+    )
+    expect(callArgs.where.OR[0].displayDate.gte).toEqual(expectedFrom)
+    expect(callArgs.where.OR[0].displayDate.lte).toEqual(expectedTo)
+    expect(callArgs.where.OR[1].createdAt.gte).toEqual(expectedFrom)
+  })
+
+  test('period=current-fy → displayDate OR (displayDate:null AND createdAt) の OR フィルタになる (Issue #426)', async () => {
+    mockedFindMany.mockResolvedValue([])
+    await GET(createRequest('/api/warikan', { searchParams: { period: 'current-fy' } }))
+
+    const callArgs = mockedFindMany.mock.calls[0][0] as {
+      where: {
+        OR: [
+          { displayDate: { gte: Date; lte: Date } },
+          { displayDate: null; createdAt: { gte: Date; lte: Date } },
+        ]
+      }
+    }
+    expect(callArgs.where.OR).toHaveLength(2)
+    expect(callArgs.where.OR[0].displayDate.gte).toBeInstanceOf(Date)
+    expect(callArgs.where.OR[0].displayDate.lte).toBeInstanceOf(Date)
+    expect(callArgs.where.OR[1].displayDate).toBeNull()
+    expect(callArgs.where.OR[1].createdAt.gte).toEqual(callArgs.where.OR[0].displayDate.gte)
+    expect(callArgs.where.OR[1].createdAt.lte).toEqual(callArgs.where.OR[0].displayDate.lte)
   })
 
   test('cursor 指定 → skip:1 と cursor:{id} が設定される', async () => {

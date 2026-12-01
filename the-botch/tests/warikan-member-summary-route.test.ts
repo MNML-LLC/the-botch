@@ -58,7 +58,10 @@ describe('GET /api/warikan/member-summary', () => {
     // 1回目: eventCount 用、2回目: availableYears 用
     mockedEventFindMany
       .mockResolvedValueOnce([{ id: 'e1' }, { id: 'e2' }])
-      .mockResolvedValueOnce([{ createdAt: new Date('2026-05-01') }])
+      .mockResolvedValueOnce([
+        // 2026-05-01 は FY25 (11月始まり年度は前年開始の 2025 年度)
+        { displayDate: new Date('2026-05-01'), createdAt: new Date('2026-06-01') },
+      ])
     mockedMemberFindMany.mockResolvedValue([
       makeMember('a', 'A'),
       makeMember('b', 'B'),
@@ -77,7 +80,8 @@ describe('GET /api/warikan/member-summary', () => {
     expect(status).toBe(200)
     expect(data.eventCount).toBe(2)
     expect(data.totalAmount).toBe(1500)
-    expect(data.availableYears).toEqual([2026])
+    // Issue #426: availableYears は displayDate の FY (開始年, JST)
+    expect(data.availableYears).toEqual([2025])
     expect(data.balances).toEqual([
       { fromMemberId: 'a', toMemberId: 'b', amount: 1000 },
       { fromMemberId: 'b', toMemberId: 'c', amount: 500 },
@@ -183,7 +187,7 @@ describe('GET /api/warikan/member-summary', () => {
     expect(data.balances.map((b) => b.amount)).toEqual([5000, 1200, 100])
   })
 
-  test('year 指定 → CLOSED + createdAt 範囲が where に反映される', async () => {
+  test('year 指定 → CLOSED + FY (JST) 範囲が displayDate OR createdAt の形で where に反映される (Issue #426)', async () => {
     mockedGroupBy.mockResolvedValue([])
     mockedEventFindMany
       .mockResolvedValueOnce([])
@@ -196,17 +200,24 @@ describe('GET /api/warikan/member-summary', () => {
       where: {
         warikanEvent: {
           status: string
-          createdAt: { gte: Date; lt: Date }
+          OR: [
+            { displayDate: { gte: Date; lte: Date } },
+            { displayDate: null; createdAt: { gte: Date; lte: Date } },
+          ]
         }
       }
     }
     expect(groupByArgs.where.warikanEvent.status).toBe('CLOSED')
-    expect(groupByArgs.where.warikanEvent.createdAt.gte).toEqual(
-      new Date('2025-01-01T00:00:00.000Z')
+    // FY2025 = 2025/11/1 00:00 JST 〜 2026/10/31 23:59:59.999 JST
+    const expectedFrom = new Date(Date.UTC(2025, 10, 1) - 9 * 3600 * 1000)
+    const expectedTo = new Date(
+      Date.UTC(2026, 9, 31, 23, 59, 59, 999) - 9 * 3600 * 1000,
     )
-    expect(groupByArgs.where.warikanEvent.createdAt.lt).toEqual(
-      new Date('2026-01-01T00:00:00.000Z')
-    )
+    expect(groupByArgs.where.warikanEvent.OR[0].displayDate.gte).toEqual(expectedFrom)
+    expect(groupByArgs.where.warikanEvent.OR[0].displayDate.lte).toEqual(expectedTo)
+    expect(groupByArgs.where.warikanEvent.OR[1].displayDate).toBeNull()
+    expect(groupByArgs.where.warikanEvent.OR[1].createdAt.gte).toEqual(expectedFrom)
+    expect(groupByArgs.where.warikanEvent.OR[1].createdAt.lte).toEqual(expectedTo)
   })
 
   test('year が不正 → 400', async () => {
@@ -218,22 +229,27 @@ describe('GET /api/warikan/member-summary', () => {
     expect(data.error).toBeDefined()
   })
 
-  test('availableYears は CLOSED イベントに現れた年の降順一意リスト', async () => {
+  test('availableYears は displayDate (null なら createdAt) の FY 降順一意リスト (Issue #426)', async () => {
     mockedGroupBy.mockResolvedValue([])
     mockedEventFindMany
       .mockResolvedValueOnce([]) // eventCount 用
       .mockResolvedValueOnce([
-        { createdAt: new Date('2024-06-01T00:00:00.000Z') },
-        { createdAt: new Date('2026-01-15T00:00:00.000Z') },
-        { createdAt: new Date('2024-11-20T00:00:00.000Z') },
-        { createdAt: new Date('2025-07-10T00:00:00.000Z') },
+        // displayDate 2024-06-01 → JST 6月 → FY2023
+        { displayDate: new Date('2024-06-01T00:00:00.000Z'), createdAt: new Date('2024-07-01') },
+        // displayDate 2026-01-15 → JST 1月 → FY2025
+        { displayDate: new Date('2026-01-15T00:00:00.000Z'), createdAt: new Date('2026-02-01') },
+        // displayDate 2024-11-20 → JST 11月 → FY2024
+        { displayDate: new Date('2024-11-20T00:00:00.000Z'), createdAt: new Date('2024-12-01') },
+        // displayDate なし → createdAt 2025-12-10 → JST 12月 → FY2025
+        { displayDate: null, createdAt: new Date('2025-12-10T00:00:00.000Z') },
       ])
     mockedMemberFindMany.mockResolvedValue([])
 
     const res = await GET(createRequest('/api/warikan/member-summary'))
     const { data } = await parseResponse<{ availableYears: number[] }>(res)
 
-    expect(data.availableYears).toEqual([2026, 2025, 2024])
+    // FY2025 (重複は1つ), FY2024, FY2023
+    expect(data.availableYears).toEqual([2025, 2024, 2023])
   })
 
   test('members は balances に登場する ID のみ取得される', async () => {
