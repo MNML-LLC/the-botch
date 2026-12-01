@@ -391,12 +391,14 @@ describe('シナリオ2: 漢気フロー', () => {
   })
 
   test('統計APIに年度フィルター適用', async () => {
+    // Issue #426: year=YYYY は会計年度 (JST, 11 月始まり) semantics。
+    // テストデータは eventDate=2026-03-08 → FY2025 (2025/11〜2026/10) に属する。
     const res = await getOtokogiStats(
-      createRequest('/api/otokogi/stats', { searchParams: { year: '2026' } })
+      createRequest('/api/otokogi/stats', { searchParams: { year: '2025' } })
     )
     const { status, data } = await parseResponse<{ totalCount: number }>(res)
     expect(status).toBe(200)
-    // 2026年のデータが含まれる
+    // FY2025 のデータが含まれる (2026-03-08 → FY2025)
     expect(data.totalCount).toBeGreaterThan(0)
   })
 
@@ -655,15 +657,20 @@ describe('シナリオ5: メンバーCRUD', () => {
 // ============================================================
 describe('シナリオ6: 年度フィルター', () => {
   test('漢気一覧に年度フィルター適用', async () => {
+    // Issue #426: year=YYYY は会計年度 (JST, 11 月始まり) semantics。
+    // FY2025 = 2025/11/1 〜 2026/10/31 JST。
     const res = await getOtokogiAll(
-      createRequest('/api/otokogi', { searchParams: { year: '2026' } })
+      createRequest('/api/otokogi', { searchParams: { year: '2025' } })
     )
     const { status, data } = await parseResponse<{ data: { eventDate: string }[]; nextCursor: string | null }>(res)
     expect(status).toBe(200)
-    // 全てのイベントが2026年
+    // 全てのイベントが FY2025 範囲 (2025-11-01 〜 2026-10-31 JST) に収まる
+    const fromMs = Date.UTC(2025, 10, 1) - 9 * 3600 * 1000
+    const toMs = Date.UTC(2026, 9, 31, 23, 59, 59, 999) - 9 * 3600 * 1000
     for (const event of data.data) {
-      const year = new Date(event.eventDate).getFullYear()
-      expect(year).toBe(2026)
+      const t = new Date(event.eventDate).getTime()
+      expect(t).toBeGreaterThanOrEqual(fromMs)
+      expect(t).toBeLessThanOrEqual(toMs)
     }
   })
 

@@ -173,10 +173,16 @@ export async function POST(request: NextRequest) {
     const now = new Date()
     const fromDate = computeFromDate(now, period)
 
-    // 対象期間に作成された WarikanEvent をステータス別に集計
+    // Issue #426: 対象期間の判定は displayDate (null なら createdAt) 基準にする。
+    // 「11月にまとめて過去イベントを登録した」ケースでも、期間外イベントが拾われない。
     const grouped = await prisma.warikanEvent.groupBy({
       by: ['status'],
-      where: { createdAt: { gte: fromDate } },
+      where: {
+        OR: [
+          { displayDate: { gte: fromDate } },
+          { displayDate: null, createdAt: { gte: fromDate } },
+        ],
+      },
       _count: { _all: true },
     })
 

@@ -80,15 +80,76 @@ describe('GET /api/otokogi', () => {
     )
   })
 
-  test('year フィルタ → where.eventDate に指定年度（前年11月〜当年10月）の範囲が設定される', async () => {
+  test('year=YYYY → eventDate に FY (開始年, JST) の範囲が設定される (Issue #426)', async () => {
     mockedFindMany.mockResolvedValue([])
     await GET(createRequest('/api/otokogi', { searchParams: { year: '2026' } }))
 
     const callArgs = mockedFindMany.mock.calls[0][0] as {
       where: { eventDate: { gte: Date; lte: Date } }
     }
-    expect(callArgs.where.eventDate.gte).toEqual(new Date('2025-11-01'))
-    expect(callArgs.where.eventDate.lte).toEqual(new Date('2026-10-31'))
+    // FY2026 = 2026/11/1 00:00 JST 〜 2027/10/31 23:59:59.999 JST
+    const JST = 9 * 3600 * 1000
+    expect(callArgs.where.eventDate.gte).toEqual(
+      new Date(Date.UTC(2026, 10, 1) - JST),
+    )
+    expect(callArgs.where.eventDate.lte).toEqual(
+      new Date(Date.UTC(2027, 9, 31, 23, 59, 59, 999) - JST),
+    )
+  })
+
+  test('year が非数値 → 400 (共通ヘルパー, Issue #426)', async () => {
+    const res = await GET(
+      createRequest('/api/otokogi', { searchParams: { year: 'abc' } }),
+    )
+    const { status, data } = await parseResponse<{ error: string }>(res)
+    expect(status).toBe(400)
+    expect(data.error).toContain('year')
+    expect(mockedFindMany).not.toHaveBeenCalled()
+  })
+
+  test('year が範囲外 (1800 / 99999) → 400 (共通ヘルパー, Issue #426)', async () => {
+    const res1 = await GET(
+      createRequest('/api/otokogi', { searchParams: { year: '1800' } }),
+    )
+    expect((await parseResponse(res1)).status).toBe(400)
+    const res2 = await GET(
+      createRequest('/api/otokogi', { searchParams: { year: '99999' } }),
+    )
+    expect((await parseResponse(res2)).status).toBe(400)
+    expect(mockedFindMany).not.toHaveBeenCalled()
+  })
+
+  test('year=2026 と period=current-fy は "今" が FY2026 内なら同一範囲になる (Issue #426 受け入れ条件)', async () => {
+    // JST 2027/1/15 は FY2026 (2026/11〜2027/10) の真ん中
+    const JST = 9 * 3600 * 1000
+    const nowInFy26 = new Date(Date.UTC(2027, 0, 15) - JST)
+    vi.useFakeTimers()
+    vi.setSystemTime(nowInFy26)
+    try {
+      mockedFindMany.mockResolvedValue([])
+      await GET(createRequest('/api/otokogi', { searchParams: { year: '2026' } }))
+      await GET(
+        createRequest('/api/otokogi', { searchParams: { period: 'current-fy' } }),
+      )
+
+      const yearArgs = mockedFindMany.mock.calls[0][0] as {
+        where: { eventDate: { gte: Date; lte: Date } }
+      }
+      const periodArgs = mockedFindMany.mock.calls[1][0] as {
+        where: { eventDate: { gte: Date; lte: Date } }
+      }
+      expect(yearArgs.where.eventDate.gte).toEqual(periodArgs.where.eventDate.gte)
+      expect(yearArgs.where.eventDate.lte).toEqual(periodArgs.where.eventDate.lte)
+      // いずれも FY2026 (2026/11/1 00:00 JST 〜 2027/10/31 23:59:59.999 JST)
+      expect(yearArgs.where.eventDate.gte).toEqual(
+        new Date(Date.UTC(2026, 10, 1) - JST),
+      )
+      expect(yearArgs.where.eventDate.lte).toEqual(
+        new Date(Date.UTC(2027, 9, 31, 23, 59, 59, 999) - JST),
+      )
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   test('payer フィルタ → where.payerId に反映される', async () => {
@@ -121,8 +182,14 @@ describe('GET /api/otokogi', () => {
       where: { payerId: string; eventDate: { gte: Date; lte: Date } }
     }
     expect(callArgs.where.payerId).toBe('00000000-0000-0000-0000-000000000010')
-    expect(callArgs.where.eventDate.gte).toEqual(new Date('2024-11-01'))
-    expect(callArgs.where.eventDate.lte).toEqual(new Date('2025-10-31'))
+    // FY2025 = 2025/11/1 00:00 JST 〜 2026/10/31 23:59:59.999 JST (Issue #426)
+    const JST = 9 * 3600 * 1000
+    expect(callArgs.where.eventDate.gte).toEqual(
+      new Date(Date.UTC(2025, 10, 1) - JST),
+    )
+    expect(callArgs.where.eventDate.lte).toEqual(
+      new Date(Date.UTC(2026, 9, 31, 23, 59, 59, 999) - JST),
+    )
   })
 
   test('cursor 指定 → skip:1 と cursor:{id} が設定される', async () => {

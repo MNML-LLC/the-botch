@@ -12,6 +12,48 @@ export const MAX_BODY_BYTES = 1024 * 1024
 /** participantIds / debtorIds 等のメンバー ID 配列の最大件数 */
 export const MAX_PARTICIPANTS = 50
 
+/**
+ * `year=YYYY` クエリパラメータの共通バリデータ (Issue #426)。
+ *
+ * 現状 `parsePeriodFromSearchParams` は year を `Number()` でパースして
+ * `NaN` なら silently 無視する。これだと `?year=abc` と `?year=無効値` が
+ * silently 全件取得に落ちて UI がバグを拾えないので、
+ * period/from/to のどれも指定されていない (= year が実際にフィルタとして使われる) ケースでのみ
+ * 数値妥当性を 400 で返す。
+ *
+ * 使い方:
+ * ```ts
+ * const yearError = validateYearSearchParam(searchParams)
+ * if (yearError) return yearError
+ * ```
+ *
+ * - `year` 未指定 / `period|from|to` と併用 → null (フィルタとして使われない or 他が優先なのでスキップ)
+ * - `year` が非数値 / 1970 未満 / 9999 超 → 400 `{ error: 'year の指定が不正です' }`
+ * - それ以外 → null
+ */
+export function validateYearSearchParam(
+  searchParams: URLSearchParams,
+): NextResponse | null {
+  const yearParam = searchParams.get('year')
+  if (yearParam === null) return null
+  // period/from/to のいずれかが指定されていれば year は無視されるため検証不要
+  if (
+    searchParams.get('period') ||
+    searchParams.get('from') ||
+    searchParams.get('to')
+  ) {
+    return null
+  }
+  const parsed = Number(yearParam)
+  if (!Number.isFinite(parsed) || parsed < 1970 || parsed > 9999) {
+    return NextResponse.json(
+      { error: 'year の指定が不正です' },
+      { status: 400 },
+    )
+  }
+  return null
+}
+
 type JsonBodyResult =
   | { ok: true; body: unknown }
   | { ok: false; response: NextResponse }

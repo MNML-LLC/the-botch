@@ -33,27 +33,42 @@ type AggregatedEvent = {
   payer: MinimalMember
 }
 
+const JST_OFFSET_MS = 9 * 60 * 60 * 1000
+
 function pad2(n: number): string {
   return String(n).padStart(2, '0')
 }
 
+/**
+ * Issue #426: 月軸は JST の暦月で切る (Vercel UTC 実行でも JST の月に揃える)。
+ * 入力 Date を JST 壁時計 (UTC +9h) に変換し、UTC getter で年月を読む。
+ */
+function jstWall(d: Date): Date {
+  return new Date(d.getTime() + JST_OFFSET_MS)
+}
+
 function monthKey(d: Date): string {
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`
+  const w = jstWall(d)
+  return `${w.getUTCFullYear()}-${pad2(w.getUTCMonth() + 1)}`
 }
 
-function addMonths(base: Date, months: number): Date {
-  return new Date(base.getFullYear(), base.getMonth() + months, 1)
-}
-
-/** from..to (包含) に含まれる月の YYYY-MM 配列を返す (昇順)。maxMonths で上限クランプ。 */
+/** from..to (包含) に JST 月で含まれる YYYY-MM 配列を返す (昇順)。maxMonths で上限クランプ。 */
 function enumerateMonthKeys(from: Date, to: Date, maxMonths = 120): string[] {
-  const start = new Date(from.getFullYear(), from.getMonth(), 1)
-  const endInclusive = new Date(to.getFullYear(), to.getMonth(), 1)
+  const fromW = jstWall(from)
+  const toW = jstWall(to)
+  // JST の月初 (UTC 表現) を基準に month cursor を回す
+  let cursorY = fromW.getUTCFullYear()
+  let cursorM = fromW.getUTCMonth()
+  const endY = toW.getUTCFullYear()
+  const endM = toW.getUTCMonth()
   const keys: string[] = []
-  let cursor = start
-  while (cursor <= endInclusive && keys.length < maxMonths) {
-    keys.push(monthKey(cursor))
-    cursor = addMonths(cursor, 1)
+  while ((cursorY < endY || (cursorY === endY && cursorM <= endM)) && keys.length < maxMonths) {
+    keys.push(`${cursorY}-${pad2(cursorM + 1)}`)
+    cursorM += 1
+    if (cursorM > 11) {
+      cursorM = 0
+      cursorY += 1
+    }
   }
   return keys
 }
